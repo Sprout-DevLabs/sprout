@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"os"
 	"path"
@@ -67,8 +66,8 @@ func fileDecls(root, rel string) []goDecl {
 	if err != nil {
 		return nil
 	}
-	file, err := parser.ParseFile(token.NewFileSet(), rel, src, 0)
-	if err != nil {
+	file := parseGoFile(token.NewFileSet(), rel, src)
+	if file == nil {
 		return nil
 	}
 	top := map[any]bool{}

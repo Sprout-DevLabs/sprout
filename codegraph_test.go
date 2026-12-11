@@ -212,3 +212,60 @@ func TestGoLinksPackageNamesOnly(t *testing.T) {
 	wantDeps(t, g, "other.go")
 	wantDeps(t, g, "uses.go", "main.go")
 }
+
+// TestGoLinksMethodsAcrossPackages: a file of methods on a type declared
+// elsewhere is linked from the other packages calling them, an external
+// test among them, and from the type's file, for code that gets a value of
+// the type without importing its package.
+func TestGoLinksMethodsAcrossPackages(t *testing.T) {
+	g := graphFor(t, map[string]string{
+		"go.mod":             "module ex\n\ngo 1.22\n",
+		"store/new.go":       "package store\n\ntype S struct{}\n\nfunc New() *S { return &S{} }\n",
+		"store/save.go":      "package store\n\nfunc (s *S) Save() {}\n",
+		"store/save_test.go": "package store_test\n\nimport \"ex/store\"\n\nfunc use() { store.New().Save() }\n",
+		"app/app.go":         "package app\n\nimport \"ex/store\"\n\nfunc Run() { store.New().Save() }\n\nfunc Get() *store.S { return store.New() }\n",
+		"far/far.go":         "package far\n\nimport \"ex/app\"\n\nfunc F() { app.Get().Save() }\n",
+	})
+	wantDeps(t, g, "app/app.go", "store/new.go", "store/save.go")
+	wantDeps(t, g, "store/save_test.go", "store/new.go", "store/save.go")
+	id, _ := g.ID("store/save.go")
+	var reached []string
+	for _, h := range follow(g, []FileID{id}, true, -1, false) {
+		reached = append(reached, h.Path)
+	}
+	if !slices.Contains(reached, "far/far.go") {
+		t.Errorf("far.go calls Save through app, but save.go reaches only %v", reached)
+	}
+	app, _ := g.ID("app/app.go")
+	if why := g.Why(app, id); why != "uses Save" {
+		t.Errorf("reason: %q, want uses Save", why)
+	}
+}
+
+// TestGoLinksBrokenFiles: a Go file that doesn't parse, as in the middle of
+// an edit, keeps the links of what does.
+func TestGoLinksBrokenFiles(t *testing.T) {
+	g := graphFor(t, map[string]string{
+		"go.mod": "module ex\n\ngo 1.22\n",
+		"a.go":   "package ex\n\nfunc Save() int { return Load()\n",
+		"b.go":   "package ex\n\nfunc Use() int { return Save() }\n\nfunc Load() int { return 1 }\n",
+		"c.go":   "package\n",
+		"d.go":   "",
+	})
+	wantDeps(t, g, "b.go", "a.go")
+	wantDeps(t, g, "a.go", "b.go")
+}
+
+// TestGoLinksEveryBuildVariant: a name declared once per platform links
+// every file declaring it, in its package and from importers.
+func TestGoLinksEveryBuildVariant(t *testing.T) {
+	g := graphFor(t, map[string]string{
+		"go.mod":            "module ex\n\ngo 1.22\n",
+		"fs/open_darwin.go": "package fs\n\nfunc Open() {}\n",
+		"fs/open_linux.go":  "package fs\n\nfunc Open() {}\n",
+		"fs/use.go":         "package fs\n\nfunc Use() { Open() }\n",
+		"app/app.go":        "package app\n\nimport \"ex/fs\"\n\nfunc Run() { fs.Open() }\n",
+	})
+	wantDeps(t, g, "fs/use.go", "fs/open_darwin.go", "fs/open_linux.go")
+	wantDeps(t, g, "app/app.go", "fs/open_darwin.go", "fs/open_linux.go")
+}
