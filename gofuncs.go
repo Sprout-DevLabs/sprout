@@ -66,7 +66,7 @@ func fileDecls(root, rel string) []goDecl {
 	if err != nil {
 		return nil
 	}
-	file := parseGoFile(token.NewFileSet(), rel, src)
+	file, _ := parseGoFile(token.NewFileSet(), rel, src)
 	if file == nil {
 		return nil
 	}

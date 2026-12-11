@@ -33,6 +33,7 @@ type impactResult struct {
 
 	goWhole      map[string]string // package not narrowed -> why
 	Symbol       string            `json:"symbol,omitempty"`
+	BlindSpots   []string          `json:"blindSpots,omitempty"`   // files the graph couldn't fully read, so Affected and Tests may miss some
 	TestCommands []testCmd         `json:"testCommands,omitempty"` // Python, JS/TS and Rust tests, by project
 
 	gone []string // the deleted files in the graph
@@ -132,6 +133,7 @@ func runImpact(args []string, root string, stdout, stderr io.Writer) int {
 	}
 	res.Symbol = *symbol
 	traceImpact(g, &res, root, changed, deleted, *depth)
+	res.BlindSpots = g.BlindSpots()
 
 	if *asJSON {
 		explain(g, res.Affected, true)
@@ -743,6 +745,7 @@ func printImpact(w io.Writer, g *Graph, res impactResult, all bool) {
 	}
 	printAffected(w, g, code, direct, all)
 	printImpactTests(w, res, all)
+	printBlindSpots(w, res.BlindSpots)
 	if len(res.Untracked) > 0 {
 		fmt.Fprintf(w, "\nNot traced (not source code Sprout reads): %s\n", printable(strings.Join(capList(res.Untracked, 6), ", ")))
 	}

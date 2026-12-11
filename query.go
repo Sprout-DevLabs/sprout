@@ -33,6 +33,7 @@ type queryResult struct {
 	File          string     `json:"file"`
 	Depth         int        `json:"depth"`
 	Results       []queryHit `json:"results"`
+	BlindSpots    []string   `json:"blindSpots,omitempty"` // dependents only: files the graph couldn't fully read
 }
 
 // runQuery runs deps or dependents. root is the project root; "" finds it
@@ -116,12 +117,17 @@ func runQuery(cmd string, args []string, root string, stdout, stderr io.Writer) 
 
 	hits := follow(g, []FileID{id}, cmd == "dependents", *depth, *noTests)
 	explain(g, hits, cmd == "dependents")
+	var blind []string
+	if cmd == "dependents" {
+		blind = g.BlindSpots()
+	}
 	if *asJSON {
-		data, _ := json.Marshal(queryResult{1, cmd, rel, *depth, hits})
+		data, _ := json.Marshal(queryResult{1, cmd, rel, *depth, hits, blind})
 		fmt.Fprintf(stdout, "%s\n", data)
 		return 0
 	}
 	printHits(stdout, g, cmd, rel, hits)
+	printBlindSpots(stdout, blind)
 	return 0
 }
 
