@@ -220,6 +220,35 @@ func (r *gitRepo) changedIn(rev string) (map[string]string, error) {
 	return codes, nil
 }
 
+// maxGone is how many deleted files' old contents gone reads.
+// ponytail: one git process each; git cat-file --batch if that's ever slow.
+const maxGone = 500
+
+// gone are the paths a diff removes, a rename's old path included, with
+// what the Go files among them held. The rest need only their path: what
+// imported them still names it.
+func (r *gitRepo) gone(diffArgs ...string) (map[string][]byte, error) {
+	args := append([]string{"diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=D", "--relative"}, diffArgs...)
+	out, err := r.run(append(args, "--")...)
+	if err != nil {
+		return nil, err
+	}
+	gone := map[string][]byte{}
+	read := 0
+	f := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(f); i += 2 { // ":100644 000000 <blob> 0000… D", then the path
+		cols, p := strings.Fields(f[i]), f[i+1]
+		gone[p] = nil
+		if len(cols) > 2 && langOf(p) == "go" && read < maxGone {
+			read++
+			if src, err := r.run("cat-file", "blob", cols[2]); err == nil && len(src) <= maxSourceSize {
+				gone[p] = []byte(src)
+			}
+		}
+	}
+	return gone, nil
+}
+
 // nameStatus parses `git diff --name-status -z`, keeping a rename's new path.
 func nameStatus(out string) map[string]string {
 	codes := map[string]string{}

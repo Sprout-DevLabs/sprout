@@ -531,3 +531,56 @@ func TestImpactNarrowingIsSafe(t *testing.T) {
 		}
 	}
 }
+
+// TestImpactDeletedFiles: deleting or renaming a file affects what still
+// depends on it, however git is asked what changed.
+func TestImpactDeletedFiles(t *testing.T) {
+	dir := setupGitRepo(t)
+	write(t, dir, "package.json", `{"devDependencies": {"vitest": "^3"}}`)
+	write(t, dir, "web/a.ts", "export const a = 1\n")
+	write(t, dir, "web/b.ts", "import { a } from './a'\nexport const b = a\n")
+	write(t, dir, "web/b.test.ts", "import { b } from './b'\n")
+	write(t, dir, "go.mod", "module ex\n\ngo 1.22\n")
+	write(t, dir, "p/gone.go", "package p\n\nfunc Gone() int { return 1 }\n")
+	write(t, dir, "p/stay.go", "package p\n\nfunc Stay() int { return Gone() }\n\nfunc Two() {}\n")
+	write(t, dir, "p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestStay(t *testing.T) { Stay() }\n\nfunc TestTwo(t *testing.T) { Two() }\n\nfunc TestX(t *testing.T) {}\n")
+	write(t, dir, "old.md", "x\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "one")
+	chdir(t, dir)
+	want := func(when string, args []string, parts ...string) {
+		t.Helper()
+		out, errOut, code := runCLI(t, append([]string{"impact"}, args...)...)
+		for _, p := range parts {
+			if code != 0 || !strings.Contains(out, p) {
+				t.Errorf("%s: exit %d %s, missing %q in:\n%s", when, code, errOut, p, out)
+			}
+		}
+	}
+	js := []string{"web/a.ts (deleted or renamed)", "web/b.ts  imports ./a", "npx vitest run web/b.test.ts"}
+
+	os.Remove(filepath.Join(dir, "web/a.ts"))
+	want("deleted on disk", nil, js...)
+	git(t, dir, "add", "-A")
+	want("staged", []string{"--staged"}, js...)
+	git(t, dir, "commit", "-q", "-m", "two")
+	want("commit", []string{"--commit", "HEAD"}, js...)
+	want("range", []string{"--diff", "HEAD~1...HEAD"}, js...)
+	git(t, dir, "reset", "-q", "--hard", "HEAD~1")
+
+	git(t, dir, "mv", "web/a.ts", "web/c.ts")
+	want("renamed", nil, append(js, "  web/c.ts\n")...)
+	git(t, dir, "reset", "-q", "--hard")
+
+	// Go links through names, so what the file declared comes from git. A
+	// package that lost a file is tested whole, even where only Two changed.
+	os.Remove(filepath.Join(dir, "p/gone.go"))
+	os.Remove(filepath.Join(dir, "old.md"))
+	want("Go", nil, "p/gone.go (deleted or renamed)", "p/stay.go  uses Gone", "  go test ./p\n", "Deleted, not traced: old.md")
+
+	// A file that's back isn't gone.
+	write(t, dir, "p/gone.go", "package p\n\nfunc Gone() int { return 2 }\n")
+	if out, _, _ := runCLI(t, "impact"); strings.Contains(out, "gone.go (deleted") {
+		t.Errorf("gone.go is on disk:\n%s", out)
+	}
+}
