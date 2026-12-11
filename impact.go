@@ -406,7 +406,11 @@ func inlineRustTests(root string, g *Graph, changed []FileID, affected []queryHi
 		if f.Test || f.Gone || langOf(f.Rel) != "rs" {
 			continue
 		}
-		if src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Rel))); err == nil && rustTest.Match(stripRustComments(src)) {
+		file := filepath.Join(root, filepath.FromSlash(f.Rel))
+		if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() > maxSourceSize {
+			continue
+		}
+		if src, err := os.ReadFile(file); err == nil && rustTest.Match(stripRustComments(src)) {
 			found[f.Rel] = true
 		}
 	}
