@@ -306,8 +306,9 @@ $ sprout dependents graph.go --depth 2
 
 Go is resolved to the file that declares what's used. Other languages are
 resolved from their imports: tsconfig `paths` and workspace packages for
-TypeScript, real source roots for Python, and crates, `use` trees and workspace
-crates for Rust. `tools/accuracy` checks this against each language's own
+TypeScript, real source roots for Python, crates, `use` trees and workspace
+crates for Rust, and, for Java and Kotlin, the names a file uses from its own
+package too, which need no import. `tools/accuracy` checks this against each language's own
 tooling. To map a folder named `deps` or `dependents`, write `./deps`.
 
 ## `--ai`: context for LLMs
