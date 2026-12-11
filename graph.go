@@ -37,6 +37,9 @@ type Graph struct {
 	rev    []FileID
 	usedBy []int32 // dependents that aren't tests
 
+	goIfaces  map[string]bool // the methods of every Go interface in the project
+	goOutside map[string]bool // Go package folders that import other modules
+
 	why func(from, to FileID) (reason string, names []string) // set by the analyzers; see Why
 }
 

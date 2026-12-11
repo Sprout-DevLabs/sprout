@@ -29,7 +29,7 @@ type impactResult struct {
 	GoPackages    []string            `json:"goTestPackages,omitempty"`
 	GoRun         map[string][]string `json:"goTestRun,omitempty"` // package -> the only tests that reach the change
 
-	goReach      map[string][2]int // package not narrowed -> how many of its tests reach the change, of all
+	goWhole      map[string]string // package not narrowed -> why
 	Symbol       string            `json:"symbol,omitempty"`
 	TestCommands []testCmd         `json:"testCommands,omitempty"` // Python, JS/TS and Rust tests, by project
 
@@ -304,7 +304,7 @@ func traceImpact(g *Graph, res *impactResult, root string, changed, deleted []st
 	if depth >= 0 {
 		full = nil // cut short: importers can't be told safe to narrow
 	}
-	res.GoRun, res.goReach = goTestRun(root, g, res.Changed, res.Symbol, full)
+	res.GoRun, res.goWhole = goTestRun(root, g, res.Changed, res.Symbol, full)
 	res.TestCommands = testCommands(root, res.Tests)
 }
 
@@ -713,8 +713,8 @@ func printGoTests(w io.Writer, res impactResult, all bool) bool {
 	}
 	// Say why a package isn't narrowed, so the command isn't taken for a guess.
 	for _, p := range whole {
-		if r, ok := res.goReach[p]; ok {
-			fmt.Fprintf(w, "  (%s: %d of its %d tests reach the change, so it runs whole)\n", p, r[0], r[1])
+		if why, ok := res.goWhole[p]; ok {
+			fmt.Fprintf(w, "  (%s: %s, so it runs whole)\n", p, why)
 		}
 	}
 	return true

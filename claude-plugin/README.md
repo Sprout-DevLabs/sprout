@@ -26,6 +26,6 @@ Other ways to install (Scoop, Linux packages, `go install`, an install script) a
 
 ## Example
 
-Ask Claude which tests to run after changing a function. It calls `impact` with the file and the function's name, and gets the files that use it and a ready command, such as `go test . -run "^(TestSetContext|TestSetContextPreRun)$"`.
+Ask Claude which tests to run after changing a function. It calls `impact` with the file and the function's name, and gets the files that use it and a ready command, such as `go test . -run "^(TestActiveHelpAlone|TestMultiActiveHelp)$"`.
 
 Source, documentation and issues: https://github.com/Sprout-DevLabs/sprout. MIT licensed.

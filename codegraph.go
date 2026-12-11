@@ -146,6 +146,7 @@ func buildGraph(root string, t *Tree, tests, symbols bool) *Graph {
 	}
 	linkGo(b, facts, r)
 	g := b.build()
+	g.goIfaces, g.goOutside = goDispatch(g, facts, r)
 	g.why = explainer(t, nodes, r)
 	return g
 }
@@ -406,6 +407,7 @@ type goFacts struct {
 	methods   [][2]string     // {receiver type, method}: not links, only what a "uses" reason names
 	uses      map[string]bool // every identifier: same-package references
 	called    map[string]bool // every x.Name selector's Name, for methods
+	ifaces    []string        // methods of the interfaces it declares
 	imports   []goImport
 	selectors map[[2]string]bool // {"pkg", "Name"} for every pkg.Name selector on a bare identifier
 }
@@ -539,6 +541,12 @@ func goRefs(file *ast.File, gf *goFacts, pkgNames map[string]bool) {
 				ast.Inspect(x.Body, visit)
 			}
 			return false
+		case *ast.InterfaceType:
+			for _, m := range x.Methods.List {
+				for _, n := range m.Names {
+					gf.ifaces = append(gf.ifaces, n.Name)
+				}
+			}
 		case *ast.GenDecl:
 			return x.Tok != token.IMPORT
 		}
@@ -594,6 +602,31 @@ func linkGo(b *graphBuilder, facts []fileFacts, r resolver) {
 			x.linkImports(b, id, gf)
 		}
 	}
+}
+
+// goDispatch is what tells whether a Go method could be called through an
+// interface: the methods of the project's own interfaces, and the folders
+// of packages importing modules Sprout doesn't read.
+func goDispatch(g *Graph, facts []fileFacts, r resolver) (ifaces, outside map[string]bool) {
+	ifaces, outside = map[string]bool{}, map[string]bool{}
+	// testify's assertions, in most tests, call nothing but String and Error.
+	inert := map[string]bool{"github.com/stretchr/testify/assert": true, "github.com/stretchr/testify/require": true}
+	for i, f := range facts {
+		if f.goFacts == nil {
+			continue
+		}
+		for _, m := range f.goFacts.ifaces {
+			ifaces[m] = true
+		}
+		for _, imp := range f.goFacts.imports {
+			// Only modules have a dot in their first element; the standard library doesn't.
+			first, _, _ := strings.Cut(imp.path, "/")
+			if _, inside := r.goPackageDir(imp.path); !inside && strings.Contains(first, ".") && !inert[imp.path] {
+				outside[path.Dir(g.Files[i].Rel)] = true
+			}
+		}
+	}
+	return ifaces, outside
 }
 
 // goIndex is what linkGo looks names up in, built once. Declarations are

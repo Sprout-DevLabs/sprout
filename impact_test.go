@@ -471,3 +471,63 @@ func TestImpactSymbolMethodsByType(t *testing.T) {
 		t.Errorf("Repo's run isn't Conn's, however it's reached:\n%s", out)
 	}
 }
+
+// TestImpactNarrowingIsSafe: go test -run never leaves out a test that can
+// reach the change without naming it: an external test package's, one that
+// calls a method through an interface, or one relying on init.
+func TestImpactNarrowingIsSafe(t *testing.T) {
+	const idle = "func TestX(t *testing.T) {}\n\nfunc TestY(t *testing.T) {}\n\nfunc TestZ(t *testing.T) {}\n"
+	for name, c := range map[string]struct {
+		files  map[string]string
+		args   []string
+		want   string // the go test line
+		absent string
+	}{
+		"external test package": {
+			map[string]string{
+				"p.go":        "package p\n\nfunc New() int { return 1 }\n",
+				"p_test.go":   "package p\n\nimport \"testing\"\n\nfunc TestIn(t *testing.T) { New() }\n\n" + idle,
+				"ext_test.go": "package p_test\n\nimport (\n\t\"ex\"\n\t\"testing\"\n)\n\nfunc TestOut(t *testing.T) { p.New() }\n",
+			}, []string{"p.go"}, `go test . -run "^(TestIn|TestOut)$"`, "",
+		},
+		"standard library interface": {
+			map[string]string{
+				"p.go":      "package p\n\ntype T struct{}\n\nfunc (T) MarshalJSON() ([]byte, error) { return nil, nil }\n",
+				"p_test.go": "package p\n\nimport (\n\t\"encoding/json\"\n\t\"testing\"\n)\n\nfunc TestIn(t *testing.T) { T{}.MarshalJSON() }\n\nfunc TestJSON(t *testing.T) { json.Marshal(T{}) }\n\n" + idle,
+			}, []string{"p.go", "--symbol", "MarshalJSON"}, `go test . -run "^(TestIn|TestJSON)$"`, "",
+		},
+		"another package's interface": {
+			map[string]string{
+				"run/run.go": "package run\n\ntype Doer interface{ Do() }\n\nfunc Run(d Doer) { d.Do() }\n",
+				"p/p.go":     "package p\n\ntype T struct{}\n\nfunc (T) Do() {}\n",
+				"p/p_test.go": "package p\n\nimport (\n\t\"ex/run\"\n\t\"testing\"\n)\n\nfunc TestIn(t *testing.T) { T{}.Do() }\n\n" +
+					"func TestRun(t *testing.T) { run.Run(T{}) }\n\n" + idle,
+			}, []string{"p/p.go", "--symbol", "Do"}, `go test ./p -run "^(TestIn|TestRun)$"`, "",
+		},
+		"another module's suite": {
+			map[string]string{
+				"p.go": "package p\n\nfunc New() int { return 1 }\n",
+				"p_test.go": "package p\n\nimport (\n\t\"github.com/x/suite\"\n\t\"testing\"\n)\n\ntype S struct{ suite.Suite }\n\nfunc (s *S) TestNew() { New() }\n\n" +
+					"func TestSuite(t *testing.T) { suite.Run(t, new(S)) }\n\nfunc TestIn(t *testing.T) { New() }\n\n" + idle,
+			}, []string{"p.go"}, "(.: another module may call the changed methods, so it runs whole)", "-run",
+		},
+		"init": {
+			map[string]string{
+				"p.go":      "package p\n\nfunc handler() {}\n",
+				"reg.go":    "package p\n\nvar all []func()\n\nfunc init() { all = append(all, handler) }\n",
+				"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestIn(t *testing.T) { handler() }\n\nfunc TestAll(t *testing.T) { all[0]() }\n\n" + idle,
+			}, []string{"p.go"}, "go test .\n", "-run",
+		},
+	} {
+		dir := t.TempDir()
+		write(t, dir, "go.mod", "module ex\n\ngo 1.22\n")
+		for rel, src := range c.files {
+			write(t, dir, rel, src)
+		}
+		chdir(t, dir)
+		out, errOut, code := runCLI(t, append([]string{"impact"}, c.args...)...)
+		if code != 0 || !strings.Contains(out, c.want) || c.absent != "" && strings.Contains(out, c.absent) {
+			t.Errorf("%s: exit %d %s, want %q in:\n%s", name, code, errOut, c.want, out)
+		}
+	}
+}
