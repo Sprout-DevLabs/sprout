@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -553,6 +554,94 @@ func TestMCPPrintConfigClientList(t *testing.T) {
 			if !strings.Contains(text, client) {
 				t.Errorf("%v: missing %s in %q", args, client, text)
 			}
+		}
+	}
+}
+
+// Agents name files by their full path: fine inside the project, refused
+// outside it, with the same answer whether or not the file exists.
+func TestMCPAbsolutePaths(t *testing.T) {
+	dir, outside := impactRepo(t), t.TempDir()
+	write(t, outside, "real.go", "package x\n")
+	os.Symlink(outside, filepath.Join(dir, "out"))
+	call := func(tool, key, p string) (string, bool) {
+		val, _ := json.Marshal(p)
+		args := string(val)
+		if key == "files" {
+			args = "[" + args + "]"
+		}
+		resps := mcpSession(t, dir, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{%q:%s}}}`, tool, key, args))
+		return toolText(t, resps[1])
+	}
+	a := filepath.Join(dir, "a", "a.go")
+	for tool, key := range map[string]string{"dependents": "file", "impact": "files"} {
+		if text, isErr := call(tool, key, a); isErr || !strings.Contains(text, "b/b.go") {
+			t.Errorf("%s of an absolute path: %q", tool, text)
+		}
+	}
+	if text, isErr := call("tree", "path", filepath.Join(dir, "a")); isErr || !strings.HasPrefix(text, "a") || strings.Contains(text, filepath.Base(dir)) {
+		t.Errorf("tree of an absolute path: %q", text)
+	}
+	for _, p := range []string{filepath.Join(outside, "real.go"), filepath.Join(outside, "no.go"), filepath.Join(dir, "out", "real.go")} {
+		if text, isErr := call("dependents", "file", p); !isErr || !strings.Contains(text, "isn't in the project folder being served") {
+			t.Errorf("%s should be refused: %q", p, text)
+		}
+	}
+}
+
+// A git worktree in a hidden folder, where Claude Code keeps its own, is
+// the project it was made from. One only claiming to be is still hidden.
+func TestMCPWorktreeRoot(t *testing.T) {
+	dir := impactRepo(t)
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(dir, ".claude", "worktrees", "one")
+	git(t, dir, "worktree", "add", "-q", wt)
+	if err := projectDirCheck(wt, wt); err != nil {
+		t.Errorf("a worktree should be served: %v", err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), ".agent", "two")
+	git(t, dir, "worktree", "add", "-q", elsewhere)
+	if elsewhere, err = filepath.EvalSymlinks(elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := projectDirCheck(elsewhere, elsewhere); err != nil {
+		t.Errorf("a worktree outside its repository should be served: %v", err)
+	}
+
+	data, _ := os.ReadFile(filepath.Join(wt, ".git"))
+	fake := filepath.Join(dir, ".secrets")
+	write(t, fake, ".git", string(data))
+	clone := filepath.Join(dir, ".cache", "clone")
+	git(t, dir, "clone", "-q", dir, clone)
+	inClone := filepath.Join(dir, ".cache", "wt")
+	git(t, clone, "worktree", "add", "-q", inClone)
+	for _, bad := range []string{fake, clone, inClone} {
+		if err := projectDirCheck(bad, bad); err == nil || !strings.Contains(err.Error(), "hidden") {
+			t.Errorf("%s should be refused as hidden: %v", bad, err)
+		}
+	}
+}
+
+// Looking at a network path signs in to its host, so agents can't name one.
+func TestMCPNetworkPaths(t *testing.T) {
+	for _, c := range []struct {
+		volume, root string
+		want         bool
+	}{
+		{`\\evil\share`, `C:`, true}, {`//evil/share`, `C:`, true}, {`\\?\UNC\evil\share`, `C:`, true},
+		{`\\work\src`, `\\WORK\src`, false}, {`D:`, `C:`, false}, {``, ``, false},
+	} {
+		if got := otherHost(c.volume, c.root); got != c.want {
+			t.Errorf("otherHost(%q, %q) = %v", c.volume, c.root, got)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		s := &mcpConn{root: `C:\project`}
+		if _, err := s.callRootDir(`\\evil.invalid\share`); err == nil || !strings.Contains(err.Error(), "network share") {
+			t.Errorf("a network root should be refused: %v", err)
 		}
 	}
 }

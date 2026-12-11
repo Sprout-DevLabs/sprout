@@ -196,7 +196,7 @@ var graphTools = []mcpTool{
 			"staged, a revision range, or one commit. For one function, class, type or variable, give one file " +
 			"and symbol. Use after editing, before running tests or opening a pull request.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
-			"files":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Changed files, relative to the project root."},
+			"files":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Changed files, relative to the project root or absolute."},
 			"staged": map[string]any{"type": "boolean", "description": "Use the staged changes."},
 			"rev":    map[string]any{"type": "string", "description": "Use the changes in a revision range, e.g. 'main...HEAD'."},
 			"commit": map[string]any{"type": "string", "description": "Use the changes in one commit, e.g. 'HEAD'."},
@@ -253,7 +253,7 @@ func init() {
 }
 
 func fileSchema(props map[string]any) map[string]any {
-	props["file"] = map[string]any{"type": "string", "description": "File path relative to the project root."}
+	props["file"] = map[string]any{"type": "string", "description": "File path, relative to the project root or absolute."}
 	return map[string]any{"type": "object", "properties": props, "required": []string{"file"}}
 }
 
@@ -642,7 +642,8 @@ func (s *mcpConn) rootFor(req rpcRequest) (string, error) {
 
 // callRootDir checks a root argument, which is untrusted input like any
 // other: an absolute path (or one under ~) to a project folder, meaning one
-// with .git or a manifest, that isn't hidden and isn't the home folder or
+// with .git or a manifest, that isn't hidden (a git worktree of a project
+// that isn't may be) and isn't the home folder or
 // the filesystem root. With a root given on the command line, it must be
 // inside that root: the user scoped the server, and an agent can't widen it.
 func (s *mcpConn) callRootDir(given string) (string, error) {
@@ -657,12 +658,15 @@ func (s *mcpConn) callRootDir(given string) (string, error) {
 	if !filepath.IsAbs(p) {
 		return "", fmt.Errorf("root must be an absolute path, got %q", given)
 	}
+	if otherHost(filepath.VolumeName(p), filepath.VolumeName(s.root)) {
+		return "", fmt.Errorf("root %q is on a network share; start sprout mcp with it instead", given)
+	}
 	dir, err := resolveRoot(p)
 	if err != nil {
 		return "", fmt.Errorf("root %q: %v", given, errReason(err))
 	}
 	if s.fixed {
-		if rel, err := filepath.Rel(s.root, dir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		if !within(s.root, dir) {
 			return "", fmt.Errorf("root %q is outside %s, the folder this server was started for", given, s.root)
 		}
 	}
@@ -677,8 +681,10 @@ func projectDirCheck(given, dir string) error {
 	if broadDir(dir) {
 		return fmt.Errorf("root %q is the home folder or the filesystem root, not a project", given)
 	}
-	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
-		if strings.HasPrefix(part, ".") && part != "." && part != ".." {
+	if hidden(dir) {
+		// Agents keep their worktrees in hidden folders, like
+		// .claude/worktrees: those are the project they were made from.
+		if main := worktreeOf(dir); main == "" || hidden(main) || broadDir(main) {
 			return fmt.Errorf("root %q is in a hidden folder; sprout only serves project folders", given)
 		}
 	}
@@ -686,6 +692,46 @@ func projectDirCheck(given, dir string) error {
 		return fmt.Errorf("root %q isn't a project folder: it has no .git or manifest such as go.mod or package.json", given)
 	}
 	return nil
+}
+
+// hidden reports whether a folder in dir's path starts with a dot.
+func hidden(dir string) bool {
+	return slices.ContainsFunc(strings.Split(filepath.ToSlash(dir), "/"), func(part string) bool {
+		return strings.HasPrefix(part, ".") && part != "." && part != ".."
+	})
+}
+
+// worktreeOf is the repository that dir is a linked git worktree of, or "".
+// The repository must list dir among its worktrees: a .git file alone only
+// shows what dir says of itself.
+func worktreeOf(dir string) string {
+	link := func(file string) string {
+		info, err := os.Lstat(file)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+			return ""
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return ""
+		}
+		p := filepath.FromSlash(strings.TrimSpace(strings.TrimPrefix(string(data), "gitdir: ")))
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(filepath.Dir(file), p)
+		}
+		if otherHost(filepath.VolumeName(p), filepath.VolumeName(dir)) {
+			return ""
+		}
+		resolved, _ := filepath.EvalSymlinks(p)
+		return resolved
+	}
+	dotGit := filepath.Join(dir, ".git")
+	admin := link(dotGit) // <repository>/.git/worktrees/<name>
+	worktrees := filepath.Dir(admin)
+	gitDir := filepath.Dir(worktrees)
+	if admin == "" || filepath.Base(worktrees) != "worktrees" || filepath.Base(gitDir) != ".git" || link(filepath.Join(admin, "gitdir")) != dotGit {
+		return ""
+	}
+	return filepath.Dir(gitDir)
 }
 
 func handleMCP(root string, req rpcRequest) (any, *rpcError) {
@@ -762,8 +808,11 @@ func callTool(root string, tool mcpTool, raw json.RawMessage) (string, error) {
 	if code := run(append(args, "--", dir), &out, &errOut); code != 0 {
 		return "", fmt.Errorf("%s", strings.TrimSpace(errOut.String()))
 	}
-	// Show the path the agent asked for, not the user's absolute home path.
-	shown := filepath.ToSlash(filepath.Join(".", a.Path))
+	// Show the path from the root, not the user's absolute home path.
+	shown := "."
+	if rel, err := filepath.Rel(root, dir); err == nil {
+		shown = filepath.ToSlash(rel)
+	}
 	text := strings.Replace(out.String(), dir, shown, 1)
 	// Notes that succeeded anyway (a map over its budget, --git outside a
 	// repository) would otherwise only reach a terminal nobody watches.
@@ -856,7 +905,14 @@ func resolveRoot(root string) (string, error) {
 // are untrusted input.
 func confine(root, p string) (string, error) {
 	if filepath.IsAbs(p) {
-		return "", fmt.Errorf("path %q must be relative to the project folder being served, %s; for another project, pass root", p, root)
+		// Agents know files by their full path. One that isn't in root gets
+		// one answer whether or not it exists.
+		if !otherHost(filepath.VolumeName(p), filepath.VolumeName(root)) {
+			if resolved, err := filepath.EvalSymlinks(p); err == nil && within(root, resolved) {
+				return resolved, nil
+			}
+		}
+		return "", fmt.Errorf("path %q isn't in the project folder being served, %s; for another project, pass root", p, root)
 	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(root, p))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -866,9 +922,21 @@ func confine(root, p string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("path %q: %v", p, errReason(err))
 	}
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if !within(root, resolved) {
 		return "", fmt.Errorf("path %q is outside the project root", p)
 	}
 	return resolved, nil
+}
+
+// otherHost reports whether a path's volume is a network share or device
+// other than the root's. On Windows just looking at \\host\share signs in to
+// that host, so a path from an agent mustn't choose it.
+func otherHost(volume, root string) bool {
+	return (strings.HasPrefix(volume, `\\`) || strings.HasPrefix(volume, "//")) && !strings.EqualFold(volume, root)
+}
+
+// within reports whether p is root or below it, both resolved.
+func within(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
