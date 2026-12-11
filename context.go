@@ -85,6 +85,7 @@ type contextResult struct {
 	Users         []contextUser `json:"users"`
 	Tests         []string      `json:"tests"` // nearest first
 	Declarations  []string      `json:"declarations"`
+	BlindSpots    []string      `json:"blindSpots,omitempty"` // files the graph couldn't fully read, so users and tests may be missing
 
 	affected int // non-test files that reach it, directly or not
 }
@@ -100,6 +101,7 @@ func gatherContext(g *Graph, id FileID, src string) contextResult {
 		Users:         []contextUser{},
 		Tests:         []string{},
 		Declarations:  append([]string{}, f.Symbols...),
+		BlindSpots:    g.BlindSpots(),
 	}
 	deps := follow(g, []FileID{id}, false, 1, false)
 	users := follow(g, []FileID{id}, true, 1, false)
@@ -140,6 +142,7 @@ func fileContext(g *Graph, id FileID, src string, budget int) string {
 	}
 	summary = append(summary, plural(len(r.Tests), "test")+" reach it")
 	fmt.Fprintf(&b, "%s\n", strings.Join(summary, " · "))
+	printBlindSpots(&b, r.BlindSpots)
 	used := estimateTokens(b.String())
 
 	// Each section gets a share of what's left, and passes on what it

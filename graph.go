@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"path"
 	"sort"
 	"strings"
@@ -38,10 +40,53 @@ type Graph struct {
 	rev    []FileID
 	usedBy []int32 // dependents that aren't tests
 
+	blind blindSpots
+
 	goIfaces  map[string]bool // the methods of every Go interface in the project
 	goOutside map[string]bool // Go package folders that import other modules
 
 	why func(from, to FileID) (reason string, names []string) // set by the analyzers; see Why
+}
+
+// blindSpots are the files that could hold links the graph doesn't have.
+type blindSpots struct {
+	unread map[string]int // extension Sprout doesn't parse -> how many files
+	large  []string       // over maxSourceSize
+	broken []string       // Go files that don't parse: what's left of them is in the graph
+	beyond int            // past maxGraphFiles
+}
+
+// BlindSpots says what the graph couldn't see, for whoever is told that
+// nothing depends on a file. It's empty when the graph saw everything.
+func (g *Graph) BlindSpots() []string {
+	var out []string
+	exts := make([]string, 0, len(g.blind.unread))
+	for ext := range g.blind.unread {
+		exts = append(exts, ext)
+	}
+	sort.Strings(exts)
+	for _, ext := range exts {
+		out = append(out, plural(g.blind.unread[ext], ext+" file")+" Sprout doesn't read")
+	}
+	list := func(files []string, why string) {
+		if len(files) > 0 {
+			out = append(out, printable(strings.Join(capList(files, 3), ", "))+" ("+why+")")
+		}
+	}
+	list(g.blind.large, fmt.Sprintf("over %d KB", maxSourceSize>>10))
+	list(g.blind.broken, "syntax errors")
+	if g.blind.beyond > 0 {
+		out = append(out, fmt.Sprintf("%s past the first %d", plural(g.blind.beyond, "file"), maxGraphFiles))
+	}
+	return out
+}
+
+// printBlindSpots writes spots, if any, under a list of what depends on
+// something.
+func printBlindSpots(w io.Writer, spots []string) {
+	if len(spots) > 0 {
+		fmt.Fprintf(w, "\nMay be incomplete, couldn't fully read: %s\n", strings.Join(spots, "; "))
+	}
 }
 
 // Why says what makes from depend on to: the import, or the names it uses.

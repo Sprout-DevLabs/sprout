@@ -309,7 +309,8 @@ resolved from their imports: tsconfig `paths` and workspace packages for
 TypeScript, real source roots for Python, crates, `use` trees and workspace
 crates for Rust, and, for Java and Kotlin, the names a file uses from its own
 package too, which need no import. `tools/accuracy` checks this against each language's own
-tooling. To map a folder named `deps` or `dependents`, write `./deps`.
+tooling. Files that could hold links Sprout doesn't see (`.vue`, `.svelte` and
+`.astro`, source over 512 KB, Go with syntax errors) are named under the result. To map a folder named `deps` or `dependents`, write `./deps`.
 
 ## `--ai`: context for LLMs
 
