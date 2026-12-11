@@ -113,3 +113,25 @@ import {gone} from '#missing';
 	wantDeps(t, g, "src/app.ts", "src/db/index.ts", "src/utils/fmt.ts", "src/special/x.ts", "packages/ui/index.ts")
 	wantDeps(t, g, "packages/ui/lib/inner.ts")
 }
+
+// TestJSImportsAfterRegex: a quote or backtick in a regular expression
+// opens no string, so it doesn't hide the imports after it; a / that
+// divides or closes a JSX tag opens no regular expression.
+func TestJSImportsAfterRegex(t *testing.T) {
+	for _, before := range []string{
+		"const r = /`/;",
+		"s.split(/[/`]/g);",
+		"f(x => /\\/`/.test(x));",
+		"function f() { return /`/ }",
+		"/`/.test(s);",
+		"const r = [\n  /`/,\n];",
+		"const half = a / b; const c = d / `x`.length;",
+		"const el = <div>{x}</div>; const y = <br />; const z = `a`;",
+		"const el = <p>a: / b</p>;",
+	} {
+		got := jsImports([]byte(before + "\nimport { x } from './x';\nconst t = `import './fixture'`;\n"))
+		if !slices.Equal(got, []string{"./x"}) {
+			t.Errorf("after %q: %v, want [./x]", before, got)
+		}
+	}
+}
