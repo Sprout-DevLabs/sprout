@@ -624,3 +624,24 @@ func TestMCPWorktreeRoot(t *testing.T) {
 		}
 	}
 }
+
+// Looking at a network path signs in to its host, so agents can't name one.
+func TestMCPNetworkPaths(t *testing.T) {
+	for _, c := range []struct {
+		volume, root string
+		want         bool
+	}{
+		{`\\evil\share`, `C:`, true}, {`//evil/share`, `C:`, true}, {`\\?\UNC\evil\share`, `C:`, true},
+		{`\\work\src`, `\\WORK\src`, false}, {`D:`, `C:`, false}, {``, ``, false},
+	} {
+		if got := otherHost(c.volume, c.root); got != c.want {
+			t.Errorf("otherHost(%q, %q) = %v", c.volume, c.root, got)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		s := &mcpConn{root: `C:\project`}
+		if _, err := s.callRootDir(`\\evil.invalid\share`); err == nil || !strings.Contains(err.Error(), "network share") {
+			t.Errorf("a network root should be refused: %v", err)
+		}
+	}
+}

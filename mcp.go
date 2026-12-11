@@ -658,6 +658,9 @@ func (s *mcpConn) callRootDir(given string) (string, error) {
 	if !filepath.IsAbs(p) {
 		return "", fmt.Errorf("root must be an absolute path, got %q", given)
 	}
+	if otherHost(filepath.VolumeName(p), filepath.VolumeName(s.root)) {
+		return "", fmt.Errorf("root %q is on a network share; start sprout mcp with it instead", given)
+	}
 	dir, err := resolveRoot(p)
 	if err != nil {
 		return "", fmt.Errorf("root %q: %v", given, errReason(err))
@@ -714,6 +717,9 @@ func worktreeOf(dir string) string {
 		p := filepath.FromSlash(strings.TrimSpace(strings.TrimPrefix(string(data), "gitdir: ")))
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(filepath.Dir(file), p)
+		}
+		if otherHost(filepath.VolumeName(p), filepath.VolumeName(dir)) {
+			return ""
 		}
 		resolved, _ := filepath.EvalSymlinks(p)
 		return resolved
@@ -901,8 +907,10 @@ func confine(root, p string) (string, error) {
 	if filepath.IsAbs(p) {
 		// Agents know files by their full path. One that isn't in root gets
 		// one answer whether or not it exists.
-		if resolved, err := filepath.EvalSymlinks(p); err == nil && within(root, resolved) {
-			return resolved, nil
+		if !otherHost(filepath.VolumeName(p), filepath.VolumeName(root)) {
+			if resolved, err := filepath.EvalSymlinks(p); err == nil && within(root, resolved) {
+				return resolved, nil
+			}
 		}
 		return "", fmt.Errorf("path %q isn't in the project folder being served, %s; for another project, pass root", p, root)
 	}
@@ -918,6 +926,13 @@ func confine(root, p string) (string, error) {
 		return "", fmt.Errorf("path %q is outside the project root", p)
 	}
 	return resolved, nil
+}
+
+// otherHost reports whether a path's volume is a network share or device
+// other than the root's. On Windows just looking at \\host\share signs in to
+// that host, so a path from an agent mustn't choose it.
+func otherHost(volume, root string) bool {
+	return (strings.HasPrefix(volume, `\\`) || strings.HasPrefix(volume, "//")) && !strings.EqualFold(volume, root)
 }
 
 // within reports whether p is root or below it, both resolved.
