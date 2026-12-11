@@ -20,7 +20,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          # Not go.mod's version: that's the oldest Go that can build Sprout,
+          # and what we ship needs a Go that still gets security fixes.
+          go-version: stable
+          check-latest: true
       - run: go test ./...
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         id: goreleaser
