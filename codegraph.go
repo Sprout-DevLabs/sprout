@@ -297,6 +297,9 @@ func goReason(r resolver, from, to string, ff, tf *goFacts) (string, []string) {
 			}
 		}
 		names = append(names, methodsCalled(ff, tf, declared)...)
+		if len(names) == 0 {
+			return "declares a type with methods there", nil
+		}
 		return "uses " + someOf(names), names
 	}
 	for _, imp := range ff.imports {
@@ -315,6 +318,9 @@ func goReason(r resolver, from, to string, ff, tf *goFacts) (string, []string) {
 			}
 		}
 		if len(names) == 0 {
+			if names = methodsCalled(ff, tf, declared); len(names) > 0 {
+				return "uses " + someOf(names), names
+			}
 			return "imports " + imp.path, nil
 		}
 		return "uses " + someOf(shown), names
@@ -414,13 +420,24 @@ type goFacts struct {
 
 type goImport struct{ path, name string } // name is "" unless the import is renamed
 
+// parseGoFile parses a Go file, keeping what it can of one that doesn't
+// parse: a file being edited still declares and uses most of what it did.
+// It's nil for a file without even a package clause.
+func parseGoFile(fset *token.FileSet, filename string, src []byte) *ast.File {
+	file, err := parser.ParseFile(fset, filename, src, parser.AllErrors)
+	if file == nil || err != nil && (file.Name == nil || file.Name.Name == "" || file.Name.Name == "_") {
+		return nil
+	}
+	return file
+}
+
 // goDecls parses a Go file for its declarations (with signatures when
 // wantSymbols) and its references.
 func goDecls(filename string, src []byte, wantSymbols bool) ([]string, *goFacts) {
 	fset := token.NewFileSet()
 	// Scopes are resolved so a local can be told from a package-level name.
-	file, err := parser.ParseFile(fset, filename, src, 0)
-	if err != nil {
+	file := parseGoFile(fset, filename, src)
+	if file == nil {
 		return nil, nil
 	}
 	gf := &goFacts{pkg: file.Name.Name, uses: map[string]bool{}, called: map[string]bool{}, selectors: map[[2]string]bool{}}
@@ -593,13 +610,15 @@ func typeName(t ast.Expr) string {
 //     package, so no dependency is lost.
 func linkGo(b *graphBuilder, facts []fileFacts, r resolver) {
 	x := indexGo(b, facts, r)
-	methods := goMethodsElsewhere(b, facts, x.owner)
+	methods := goMethodsElsewhere(b, facts, x)
 	for i, f := range facts {
 		if gf := f.goFacts; gf != nil {
 			id, k := FileID(i), goPkgKey(path.Dir(b.files[i].Rel), gf.pkg)
 			x.linkSamePackage(b, id, gf, k)
 			linkMethodCalls(b, id, gf.called, methods[k])
-			x.linkImports(b, id, gf)
+			for dir := range x.linkImports(b, id, gf) {
+				linkMethodCalls(b, id, gf.called, methods[goPkgKey(dir, x.pkgOf[dir])])
+			}
 		}
 	}
 }
@@ -634,9 +653,10 @@ func goDispatch(g *Graph, facts []fileFacts, r resolver) (ifaces, outside map[st
 // identifier costs one short-string lookup: linking visits every
 // identifier in every file.
 type goIndex struct {
-	owner     map[string]goOwners // declared in non-test files
-	testOwner map[string]goOwners // declared in test files
-	pkgOf     map[string]string   // dir -> package name of its non-test files
+	owner     map[string]goOwners            // declared in non-test files
+	testOwner map[string]goOwners            // declared in test files
+	again     map[string]map[string][]FileID // the other files declaring a name: open_linux.go next to open_darwin.go
+	pkgOf     map[string]string              // dir -> package name of its non-test files
 	pkgFiles  map[string][]FileID
 	dirOf     map[string]string // import path -> package dir ("" if not in the tree)
 	r         resolver
@@ -645,7 +665,7 @@ type goIndex struct {
 func goPkgKey(dir, pkg string) string { return dir + "\x00" + pkg }
 
 func indexGo(b *graphBuilder, facts []fileFacts, r resolver) *goIndex {
-	x := &goIndex{owner: map[string]goOwners{}, testOwner: map[string]goOwners{}, pkgOf: map[string]string{},
+	x := &goIndex{owner: map[string]goOwners{}, testOwner: map[string]goOwners{}, again: map[string]map[string][]FileID{}, pkgOf: map[string]string{},
 		pkgFiles: map[string][]FileID{}, dirOf: map[string]string{}, r: r}
 	for i, f := range facts {
 		gf := f.goFacts
@@ -671,6 +691,11 @@ func indexGo(b *graphBuilder, facts []fileFacts, r resolver) *goIndex {
 		for _, name := range gf.declares {
 			if _, taken := table[k][name]; !taken {
 				table[k][name] = id
+			} else if !b.files[i].Test {
+				if x.again[k] == nil {
+					x.again[k] = map[string][]FileID{}
+				}
+				x.again[k][name] = append(x.again[k][name], id)
 			}
 		}
 	}
@@ -680,10 +705,13 @@ func indexGo(b *graphBuilder, facts []fileFacts, r resolver) *goIndex {
 // linkSamePackage links id to the files of its own package declaring the
 // names it uses; a test may also use test files' names.
 func (x *goIndex) linkSamePackage(b *graphBuilder, id FileID, gf *goFacts, k string) {
-	same, sameTests := x.owner[k], x.testOwner[k]
+	same, sameTests, again := x.owner[k], x.testOwner[k], x.again[k]
 	for name := range gf.uses {
 		if t, ok := same[name]; ok {
 			b.link(id, t)
+			for _, t := range again[name] {
+				b.link(id, t)
+			}
 		} else if b.files[id].Test {
 			if t, ok := sameTests[name]; ok {
 				b.link(id, t)
@@ -694,8 +722,10 @@ func (x *goIndex) linkSamePackage(b *graphBuilder, id FileID, gf *goFacts, k str
 
 // linkImports links id to the files of the packages it imports that
 // declare the names it selects (pkg.Name); a blank or dot import, or one
-// whose selectors match nothing, links the whole package.
-func (x *goIndex) linkImports(b *graphBuilder, id FileID, gf *goFacts) {
+// whose selectors match nothing, links the whole package. It returns the
+// folders of the packages imported.
+func (x *goIndex) linkImports(b *graphBuilder, id FileID, gf *goFacts) (dirs map[string]bool) {
+	dirs = map[string]bool{}
 	local := map[string]string{} // name the file refers to a package by -> its dir
 	for _, imp := range gf.imports {
 		dir, seen := x.dirOf[imp.path]
@@ -706,6 +736,7 @@ func (x *goIndex) linkImports(b *graphBuilder, id FileID, gf *goFacts) {
 		if dir == "" || len(x.pkgFiles[dir]) == 0 {
 			continue
 		}
+		dirs[dir] = true
 		name := imp.name
 		if name == "" {
 			name = x.pkgOf[dir]
@@ -719,8 +750,12 @@ func (x *goIndex) linkImports(b *graphBuilder, id FileID, gf *goFacts) {
 	resolved := map[string]bool{}
 	for sel := range gf.selectors {
 		if dir, ok := local[sel[0]]; ok {
-			if t, ok := x.owner[goPkgKey(dir, x.pkgOf[dir])][sel[1]]; ok {
+			k := goPkgKey(dir, x.pkgOf[dir])
+			if t, ok := x.owner[k][sel[1]]; ok {
 				b.link(id, t)
+				for _, t := range x.again[k][sel[1]] {
+					b.link(id, t)
+				}
 				resolved[dir] = true
 			}
 		}
@@ -730,6 +765,7 @@ func (x *goIndex) linkImports(b *graphBuilder, id FileID, gf *goFacts) {
 			x.linkPackage(b, id, dir)
 		}
 	}
+	return dirs
 }
 
 func (x *goIndex) linkPackage(b *graphBuilder, id FileID, dir string) {
@@ -754,12 +790,14 @@ type goOwners map[string]FileID
 
 // goMethodsElsewhere indexes, by package and method name, the non-test
 // files declaring methods on a type from another file of their package,
-// like cobra's flag_groups.go adding methods to Command: nothing names such
-// a file, so x.Method() calls are its only links. Methods beside their type
-// are reached through the type.
+// like cobra's flag_groups.go adding methods to Command. Nothing names such
+// a file, so x.Method() calls are what link to it, and the type's own file
+// is linked to it too: code can have a value of the type, and so call the
+// method, without importing the package. Methods beside their type are
+// reached through the type.
 // ponytail: calls match by method name, so a common one (String, Equal)
 // can link a file that calls it on another type; type checking would fix it.
-func goMethodsElsewhere(b *graphBuilder, facts []fileFacts, owner map[string]goOwners) map[string]map[string][]FileID {
+func goMethodsElsewhere(b *graphBuilder, facts []fileFacts, x *goIndex) map[string]map[string][]FileID {
 	methods := map[string]map[string][]FileID{}
 	for i, f := range facts {
 		gf := f.goFacts
@@ -768,9 +806,11 @@ func goMethodsElsewhere(b *graphBuilder, facts []fileFacts, owner map[string]goO
 		}
 		k := goPkgKey(path.Dir(b.files[i].Rel), gf.pkg)
 		for _, m := range gf.methods {
-			if t, ok := owner[k][m[0]]; !ok || t == FileID(i) {
+			t, ok := x.owner[k][m[0]]
+			if again := x.again[k][m[0]]; !ok || t == FileID(i) || slices.Contains(again, FileID(i)) {
 				continue
 			}
+			b.link(t, FileID(i))
 			if methods[k] == nil {
 				methods[k] = map[string][]FileID{}
 			}
