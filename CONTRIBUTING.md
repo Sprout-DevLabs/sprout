@@ -66,7 +66,7 @@ Node and Python; you only need those if you work on them.
 | `git.go`, `churn.go` | `--git`, `--diff`, `--churn`, and the changed files for `impact` |
 | `graph.go` | The dependency graph: file IDs, edges both ways, tests |
 | `codegraph.go` | Builds the graph: reads source files, Go analysis, the resolver |
-| `jsresolve.go`, `pyresolve.go`, `rsresolve.go` | Import scanning and resolution for TypeScript/JavaScript, Python and Rust |
+| `jsresolve.go`, `pyresolve.go`, `rsresolve.go`, `jvmresolve.go` | Import scanning and resolution for TypeScript/JavaScript, Python, Rust, and Java and Kotlin |
 | `query.go` | `sprout deps` and `sprout dependents` |
 | `impact.go` | `sprout impact` |
 | `context.go` | `sprout context` |
