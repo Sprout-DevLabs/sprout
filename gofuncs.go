@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -80,6 +81,15 @@ func fileDecls(root, rel string) []goDecl {
 	for _, d := range file.Decls {
 		for name, node := range declNodes(d) {
 			refs := declRefs(node, top)
+			if strings.HasSuffix(file.Name.Name, "_test") {
+				// An external test names the package's functions and types
+				// as p.New, which looks like a method call: ".New".
+				for r := range refs {
+					if n, ok := strings.CutPrefix(r, "."); ok && ast.IsExported(n) {
+						refs[n] = true
+					}
+				}
+			}
 			delete(refs, name)
 			var result string
 			if fd, ok := node.(*ast.FuncDecl); ok && fd.Type.Results != nil && len(fd.Type.Results.List) > 0 {
@@ -244,9 +254,72 @@ func declNodes(d ast.Decl) map[string]ast.Node {
 	return nodes
 }
 
-// reaching is every declaration that mentions a seed, directly or through
-// other declarations, seeds included.
-func reaching(decls []goDecl, seeds []string) map[string]bool {
+// stdMethods are the methods the standard library calls on values it's
+// given, so no call to them shows up in the code: fmt calls String,
+// encoding/json calls MarshalJSON, sort calls Less. Each line is one or more
+// interfaces; a method too common to mean much alone is written name+other,
+// and counts only on a type that also has the other.
+var stdMethods = func() map[string][]string {
+	m := map[string][]string{}
+	for _, w := range strings.Fields(`
+		String GoString Format Error Unwrap Is As Timeout Temporary Set IsBoolFlag
+		MarshalJSON UnmarshalJSON MarshalJSONTo UnmarshalJSONFrom MarshalText UnmarshalText AppendText
+		MarshalBinary UnmarshalBinary AppendBinary MarshalXML UnmarshalXML MarshalXMLAttr UnmarshalXMLAttr
+		GobEncode GobDecode IsZero Len Less Swap Push Pop Generate
+		Read Write Close Seek ReadAt WriteAt ReadFrom WriteTo ReadByte UnreadByte WriteByte ReadRune UnreadRune WriteString Scan Flush
+		ServeHTTP RoundTrip WriteHeader Hijack Header+WriteHeader SetCookies Cookies
+		Open Stat ReadDir ReadFile ReadLink Lstat Glob Sub+Open
+		Name+IsDir Info+IsDir Type+IsDir Name+ModTime Size+ModTime Mode+ModTime Sys+ModTime ModTime IsDir
+		Value Scan Enabled+Handle Handle WithAttrs WithGroup LogValue Level
+		Deadline+Done Done+Err Err+Done Lock Unlock RLock RUnlock Sign Public+Sign Decrypt Encrypt
+		Sum Sum32 Sum64 Reset+Sum Size+Sum BlockSize Int63 Uint64 Seed+Int63 Seal Overhead NonceSize CryptBlocks XORKeyStream
+		Accept Addr+Accept Dial DialContext LocalAddr RemoteAddr SetDeadline SetReadDeadline SetWriteDeadline Network+String
+		Connect+Driver Driver+Connect Prepare PrepareContext Begin BeginTx Commit Rollback Exec ExecContext Query QueryContext NumInput Ping
+		Columns Next+Columns LastInsertId RowsAffected ConvertValue ResetSession IsValid CheckNamedValue
+		At+Bounds Bounds ColorModel RGBA Convert+RGBA Visit Import ImportFrom`) {
+		name, with, _ := strings.Cut(w, "+")
+		m[name] = append(m[name], with)
+	}
+	return m
+}()
+
+// stdCalls reports whether the standard library may call method m of type
+// t, given the package's declarations.
+func stdCalls(t, m string, declared map[string]bool) bool {
+	return slices.ContainsFunc(stdMethods[m], func(with string) bool {
+		return with == "" || declared[t+"."+with]
+	})
+}
+
+// implicitType is the type whose values may have method key "T.M" called
+// where no call names it, through an interface this repository or the
+// standard library declares. It's "" when there's none.
+func (g *Graph) implicitType(key string, declared map[string]bool) string {
+	t, m, ok := strings.Cut(key, ".")
+	if !ok || t == "" {
+		return ""
+	}
+	if g.goIfaces[m] || ast.IsExported(m) && stdCalls(t, m, declared) {
+		return t
+	}
+	return ""
+}
+
+// calledOutside reports whether another module may call something in hit
+// that the package in dir declares: it uses other modules, whose interfaces
+// Sprout doesn't read, and an exported method is hit. Test suites, which
+// call methods by reflection, are the usual case.
+func (g *Graph) calledOutside(dir string, decls []goDecl, hit map[string]bool) bool {
+	return g.goOutside[dir] && slices.ContainsFunc(decls, func(d goDecl) bool {
+		_, m, ok := strings.Cut(d.name, ".")
+		return ok && hit[d.name] && ast.IsExported(m)
+	})
+}
+
+// reaching is every declaration in decls that mentions a seed, directly or through other declarations, seeds included. A method that can
+// be called through an interface is also reached by mentioning its type:
+// whatever makes the value that ends up in the interface does.
+func reaching(g *Graph, decls []goDecl, seeds []string) map[string]bool {
 	declared := map[string]bool{}
 	for _, d := range decls {
 		declared[d.name] = true
@@ -256,6 +329,9 @@ func reaching(decls []goDecl, seeds []string) map[string]bool {
 		hit[k] = true
 		if i := strings.LastIndex(k, "."); i >= 0 {
 			methods[k[i+1:]] = true
+		}
+		if t := g.implicitType(k, declared); t != "" {
+			hit[t] = true
 		}
 	}
 	for _, s := range seeds {
@@ -309,12 +385,11 @@ func isGoTest(d goDecl) bool {
 
 // testsReaching are the tests in decls that reach hit, or nil when there's
 // little narrowing to do: more than half of them do, none do (then trust
-// the file graph), or TestMain does, which wraps every test. reach and of
-// count them, to say why when there's no narrowing.
-// ponytail: init is left out: one that mentions a function usually
-// registers it rather than calls it, and counting it would narrow nothing.
+// the file graph), or TestMain or init does, which run before every test and
+// may register code that tests reach without naming it. reach and of count
+// them, to say why when there's no narrowing.
 func testsReaching(decls []goDecl, hit map[string]bool) (run []string, reach, of int) {
-	if hit["TestMain"] {
+	if hit["TestMain"] || hit["init"] {
 		return nil, 0, 0
 	}
 	var all []string
@@ -345,22 +420,25 @@ func goPkg(dir string) string {
 
 // goTestRun narrows go test, package by package, to the tests that reach
 // the changed Go files' declarations, or symbol alone when given: in the
-// changed packages, and in the packages importing them directly. reach says,
-// for a package it doesn't narrow, how many of its tests reach the change.
-func goTestRun(root string, g *Graph, changed []string, symbol string, affected []queryHit) (run map[string][]string, reach map[string][2]int) {
+// changed packages, and in the packages importing them directly. whole says,
+// for a package it doesn't narrow, why.
+func goTestRun(root string, g *Graph, changed []string, symbol string, affected []queryHit) (run map[string][]string, whole map[string]string) {
 	dirs := map[string]bool{}
 	for _, rel := range changed {
 		if strings.HasSuffix(rel, ".go") {
 			dirs[path.Dir(rel)] = true
 		}
 	}
-	run, reach = map[string][]string{}, map[string][2]int{}
+	run, whole = map[string][]string{}, map[string]string{}
 	narrow := func(dir string, decls []goDecl, hit map[string]bool) {
 		tests, n, of := testsReaching(decls, hit)
-		if tests != nil {
+		switch {
+		case tests != nil && g.calledOutside(dir, decls, hit):
+			whole[goPkg(dir)] = "another module may call the changed methods"
+		case tests != nil:
 			run[goPkg(dir)] = tests
-		} else if n > 0 {
-			reach[goPkg(dir)] = [2]int{n, of}
+		case n > 0:
+			whole[goPkg(dir)] = fmt.Sprintf("%d of its %d tests reach the change", n, of)
 		}
 	}
 	var exported []string // what importers can use, as exportedKeys
@@ -375,7 +453,7 @@ func goTestRun(root string, g *Graph, changed []string, symbol string, affected 
 		if symbol != "" {
 			names = symbolKeys(decls, changed[0], symbol)
 		}
-		hit := reaching(decls, names)
+		hit := reaching(g, decls, names)
 		narrow(dir, decls, hit)
 		for k := range exportedKeys(hit) {
 			exported = append(exported, k)
@@ -383,12 +461,12 @@ func goTestRun(root string, g *Graph, changed []string, symbol string, affected 
 	}
 	for _, dir := range directImporters(g, dirs, affected) {
 		decls := packageDecls(root, dir, g)
-		narrow(dir, decls, reaching(decls, exported))
+		narrow(dir, decls, reaching(g, decls, exported))
 	}
 	if len(run) == 0 {
 		run = nil
 	}
-	return run, reach
+	return run, whole
 }
 
 // directImporters are the affected Go packages that reach the changed
@@ -433,7 +511,7 @@ func symbolImpact(root string, g *Graph, id FileID, symbol string, depth int) []
 	rel, dir := g.Files[id].Rel, path.Dir(g.Files[id].Rel)
 	decls := packageDecls(root, dir, g)
 	seeds := symbolKeys(decls, rel, symbol)
-	hit := reaching(decls, seeds)
+	hit := reaching(g, decls, seeds)
 	files, names, direct := filesReaching(decls, rel, seeds, hit)
 	seen := map[FileID]bool{id: true}
 	var hits []queryHit
@@ -487,8 +565,14 @@ func filesReaching(decls []goDecl, rel string, seeds []string, hit map[string]bo
 			methods[k[i+1:]] = true
 		}
 	}
+	ofHit := map[string]bool{} // types with a hit method, which says why they're here
+	for k := range hit {
+		if t, _, ok := strings.Cut(k, "."); ok {
+			ofHit[t] = true
+		}
+	}
 	for _, d := range decls {
-		if !hit[d.name] || d.file == rel && slices.Contains(seeds, d.name) {
+		if !hit[d.name] || ofHit[d.name] || d.file == rel && slices.Contains(seeds, d.name) {
 			continue
 		}
 		if names[d.file] == nil {

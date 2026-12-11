@@ -195,7 +195,8 @@ Tests: 88 files, 67 Go packages
 
 In Go, it also follows the change function by function within its package,
 so `go test` gets a `-run` with only the tests that reach it, when that's
-under half of them. For one function, method, type or variable, add
+under half of them. A package whose changed methods another module could call
+through an interface is tested whole. For one function, method, type or variable, add
 `--symbol NAME`: only the code and tests that use it, directly or through
 other functions. In other languages `--symbol` keeps the files that import
 the changed one and mention the name, and what depends on them. Python tests
@@ -203,18 +204,18 @@ also reach code through `conftest.py`, whose fixtures pytest gives to every
 test below it.
 
 ```
-$ sprout impact command.go --symbol SetContext   # in cobra
-Impact of SetContext
+$ sprout impact active_help.go --symbol AppendActiveHelp   # in cobra
+Impact of AppendActiveHelp
 
-  command.go
+  active_help.go
 
 Affected: 0 files
 
 Tests: 1 file, 1 Go package
-  go test . -run "^(TestSetContext|TestSetContextPersistentPreRun|TestSetContextPreRun|TestSetContextPreRunOverwrite)$"
+  go test . -run "^(TestActiveHelpAlone|TestActiveHelpForFlag|TestActiveHelpWithComps|TestDisableActiveHelp|TestMultiActiveHelp)$"
 ```
 
-That's 4 of cobra's 260 tests.
+That's 5 of cobra's 260 tests.
 
 ## `check`: imports a project forbids
 
