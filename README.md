@@ -166,7 +166,7 @@ named `tour`, write `sprout ./tour`.
 it, directly or through others, and every test that reaches it, with a command
 to run them: `go test` for Go, `pytest` for Python, `vitest`, `jest`, `ava`
 or `mocha` for TypeScript and JavaScript when the project uses one, and
-`cargo test --test` for Rust integration tests. With no
+`cargo test` for Rust. With no
 arguments it uses your uncommitted changes;
 `--staged`, `--diff main...HEAD` and `--commit HEAD` take them from git, or name
 the files. Deleting or renaming a file counts too, by what still depends on

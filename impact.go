@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -46,6 +47,7 @@ type testCmd struct {
 	runner int      // Argv[:runner] is the runner, the rest test files
 	flag   string   // if set, each test is two arguments, flag then name: cargo's --test parse_test
 	files  []string // with flag: the file of each test, relative to Dir
+	whole  bool     // with flag: the runner alone runs them all
 }
 
 // tests are the files c runs, relative to c.Dir.
@@ -356,6 +358,9 @@ func traceImpact(g *Graph, res *impactResult, root string, changed, deleted []st
 			tests[h.Path] = true
 		}
 	}
+	for rel := range inlineRustTests(root, g, ids, res.Affected) {
+		tests[rel] = true
+	}
 	res.Tests = sortedKeys(tests)
 	res.GoPackages = goTestPackages(res.Tests)
 	full := res.Affected
@@ -383,6 +388,29 @@ func runnableTest(f GraphFile) bool {
 		return strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py")
 	}
 	return true
+}
+
+// rustTest is a test attribute in a Rust file: #[test], #[tokio::test].
+var rustTest = regexp.MustCompile(`#\[(?:\w+::)*test\b`)
+
+// inlineRustTests are the Rust files, changed or affected, with tests among
+// their own code, which the graph has no edge for.
+func inlineRustTests(root string, g *Graph, changed []FileID, affected []queryHit) map[string]bool {
+	ids := slices.Clone(changed)
+	for _, h := range affected {
+		ids = append(ids, h.id)
+	}
+	found := map[string]bool{}
+	for _, id := range ids {
+		f := g.Files[id]
+		if f.Test || f.Gone || langOf(f.Rel) != "rs" {
+			continue
+		}
+		if src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Rel))); err == nil && rustTest.Match(stripRustComments(src)) {
+			found[f.Rel] = true
+		}
+	}
+	return found
 }
 
 var pyProjectFiles = []string{"pyproject.toml", "setup.cfg", "tox.ini", "pytest.ini", "setup.py"}
@@ -438,9 +466,20 @@ func testCommands(root string, tests []string) []testCmd {
 // integration test target: a .rs file directly in tests/ next to a
 // Cargo.toml, or a [[test]] the manifest declares. With autotests = false
 // only declared targets count. Helpers in tests/ subfolders, modules of a
-// declared target and inline #[cfg(test)] modules aren't targets of their
-// own, so they're left out.
+// declared target aren't targets of their own, so they're left out. Tests
+// inline in a crate's code need the crate's whole cargo test: which of
+// --lib and --bins has them isn't known without reading its targets.
 func cargoTest(root, t string, cmds []testCmd, index map[string]int) []testCmd {
+	if !isTestRel(t) {
+		crate := nearestWith(root, path.Dir(t), []string{"Cargo.toml"})
+		if crate == "" {
+			return cmds
+		}
+		c, cmds := cargoCmd(cmds, index, crate)
+		c.Argv, c.whole = c.Argv[:c.runner], true
+		c.files = append(c.files, strings.TrimPrefix(t, crate+"/"))
+		return cmds
+	}
 	testsDir := path.Dir(t)
 	if path.Base(testsDir) != "tests" {
 		return cmds
@@ -459,15 +498,22 @@ func cargoTest(root, t string, cmds []testCmd, index map[string]int) []testCmd {
 		}
 		name = strings.TrimSuffix(path.Base(t), ".rs")
 	}
+	c, cmds := cargoCmd(cmds, index, crate)
+	if !c.whole {
+		c.Argv = append(c.Argv, "--test", name)
+	}
+	c.files = append(c.files, file)
+	return cmds
+}
+
+// cargoCmd is crate's cargo test command in cmds, added if it isn't there.
+func cargoCmd(cmds []testCmd, index map[string]int, crate string) (*testCmd, []testCmd) {
 	k := crate + " cargo test"
 	if _, ok := index[k]; !ok {
 		index[k] = len(cmds)
 		cmds = append(cmds, testCmd{Dir: crate, Argv: []string{"cargo", "test"}, runner: 2, flag: "--test"})
 	}
-	c := &cmds[index[k]]
-	c.Argv = append(c.Argv, "--test", name)
-	c.files = append(c.files, file)
-	return cmds
+	return &cmds[index[k]], cmds
 }
 
 // cargoTestTargets reads a Cargo.toml's [[test]] tables, as path -> name

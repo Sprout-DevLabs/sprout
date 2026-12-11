@@ -584,3 +584,34 @@ func TestImpactDeletedFiles(t *testing.T) {
 		t.Errorf("gone.go is on disk:\n%s", out)
 	}
 }
+
+// TestImpactRustInlineTests: tests inside a crate's own files count, the
+// changed file's and those of the files it affects, and run with the
+// crate's whole cargo test.
+func TestImpactRustInlineTests(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")
+	write(t, dir, "crates/demo/Cargo.toml", "[package]\nname = \"demo\"\n")
+	write(t, dir, "crates/demo/src/lib.rs", "pub mod parse;\npub mod user;\npub mod plain;\n")
+	write(t, dir, "crates/demo/src/parse.rs", "pub fn parse() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn works() { super::parse(); }\n}\n")
+	write(t, dir, "crates/demo/src/user.rs", "use crate::parse::parse;\n\n#[cfg(test)]\nmod tests { #[tokio::test]\n    async fn works() {}\n}\n")
+	write(t, dir, "crates/demo/src/plain.rs", "use crate::parse::parse;\n// #[test]\n")
+	write(t, dir, "crates/demo/tests/whole.rs", "use demo::parse::parse;\n")
+	chdir(t, dir)
+
+	out, errOut, code := runCLI(t, "impact", "crates/demo/src/parse.rs", "--json")
+	var res impactResult
+	if code != 0 || json.Unmarshal([]byte(out), &res) != nil {
+		t.Fatalf("exit %d: %s %s", code, errOut, out)
+	}
+	if want := []string{"crates/demo/src/parse.rs", "crates/demo/src/user.rs", "crates/demo/tests/whole.rs"}; !reflect.DeepEqual(res.Tests, want) {
+		t.Errorf("tests: %v, want %v", res.Tests, want)
+	}
+	if want := []testCmd{{Dir: "crates/demo", Argv: []string{"cargo", "test"}}}; !reflect.DeepEqual(res.TestCommands, want) {
+		t.Errorf("test commands: %+v", res.TestCommands)
+	}
+	text, _, _ := runCLI(t, "impact", "crates/demo/src/parse.rs")
+	if !strings.HasSuffix(text, "Tests: 3 files\n  in crates/demo/:\n    cargo test\n") {
+		t.Errorf("the command covers every test, so none should be listed:\n%s", text)
+	}
+}
