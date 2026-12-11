@@ -169,7 +169,8 @@ or `mocha` for TypeScript and JavaScript when the project uses one, and
 `cargo test --test` for Rust integration tests. With no
 arguments it uses your uncommitted changes;
 `--staged`, `--diff main...HEAD` and `--commit HEAD` take them from git, or name
-the files. `--all` lists every affected file and `--json` is for scripts and CI.
+the files. Deleting or renaming a file counts too, by what still depends on
+the old one. `--all` lists every affected file and `--json` is for scripts and CI.
 
 ```
 $ sprout impact pkg/controller/garbagecollector/graph_builder.go   # in kubernetes
