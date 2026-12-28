@@ -428,7 +428,7 @@ var pyProjectFiles = []string{"pyproject.toml", "setup.cfg", "tox.ini", "pytest.
 // testCommands groups Python and JS/TS tests by the project they belong to,
 // the nearest folder with a Python project file or package.json, and builds
 // that project's test command when its runner is recognisable: pytest,
-// vitest or jest. Tests with no recognisable runner aren't given one. Rust
+// vitest, jest or node --test. Tests with no recognisable runner aren't given one. Rust
 // integration tests, the files right in a crate's tests/ folder, each get a
 // --test target in their crate's cargo test.
 func testCommands(root string, tests []string) []testCmd {
@@ -589,7 +589,8 @@ func nearestWith(root, dir string, names []string) string {
 
 // testRunner is the test command of the project in dir, or nil: pytest when
 // its project files or a conftest.py mention it, vitest or jest when
-// package.json depends on them (or ava, or mocha).
+// package.json depends on them (or ava, or mocha), or the runner built into
+// node, tsx or bun when its scripts use it.
 func testRunner(root, dir, lang string) []string {
 	if dir == "" {
 		return nil
@@ -606,7 +607,10 @@ func testRunner(root, dir, lang string) []string {
 		}
 		return nil
 	}
-	var pkg struct{ Dependencies, DevDependencies map[string]any }
+	var pkg struct {
+		Dependencies, DevDependencies map[string]any
+		Scripts                       map[string]string
+	}
 	if json.Unmarshal([]byte(read("package.json")), &pkg) != nil {
 		return nil
 	}
@@ -620,6 +624,38 @@ func testRunner(root, dir, lang string) []string {
 		return []string{"npx", "ava"}
 	case has("mocha"):
 		return []string{"npx", "mocha"}
+	}
+	return builtinRunner(pkg.Scripts)
+}
+
+// builtinRunner is the test runner that comes with node, tsx or bun, which
+// only package.json's scripts name: "node --test", with options before
+// --test or not. Only the runner is taken from a script, not its options.
+func builtinRunner(scripts map[string]string) []string {
+	names := make([]string, 0, len(scripts))
+	for name := range scripts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		for _, cmd := range strings.FieldsFunc(scripts[name], func(r rune) bool { return strings.ContainsRune("&|;", r) }) {
+			words := strings.Fields(cmd)
+			i := slices.IndexFunc(words, func(w string) bool { return w == "node" || w == "tsx" || w == "bun" })
+			if i < 0 {
+				continue
+			}
+			runtime, args := words[i], words[i+1:]
+			switch {
+			case runtime == "bun" && len(args) > 0 && args[0] == "test":
+				return []string{"bun", "test"}
+			case runtime == "bun" || !slices.Contains(args, "--test"):
+				continue
+			case runtime == "tsx" || slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "tsx") }):
+				return []string{"npx", "tsx", "--test"}
+			default:
+				return []string{"node", "--test"}
+			}
+		}
 	}
 	return nil
 }

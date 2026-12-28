@@ -526,6 +526,14 @@ func symbolImpact(root string, g *Graph, id FileID, symbol string, depth int) []
 		fid, _ := g.ID(f)
 		add(queryHit{Path: f, Depth: depthIf(direct[f]), Reason: "in " + someOf(names[f]), id: fid, from: id})
 	}
+	if hit["init"] {
+		// init may register the symbol where tests find it without naming it.
+		for i, f := range g.Files {
+			if f.Test && path.Dir(f.Rel) == dir && strings.HasSuffix(f.Rel, "_test.go") && !slices.Contains(files, f.Rel) && FileID(i) != id {
+				add(queryHit{Path: f.Rel, Depth: 2, Reason: "init uses it", id: FileID(i), from: id})
+			}
+		}
+	}
 	outside, used := importersUsing(root, g, dir, exportedKeys(hit))
 	for _, c := range outside {
 		depth := depthIf(slices.Contains(used[c], symbol))

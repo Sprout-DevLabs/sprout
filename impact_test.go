@@ -194,6 +194,60 @@ func TestImpactTestCommands(t *testing.T) {
 	}
 }
 
+// Runners built into node, tsx and bun are named only by package.json's
+// scripts; nothing else in a script reaches the command.
+func TestBuiltinRunner(t *testing.T) {
+	for script, want := range map[string]string{
+		"node --test scripts/*.test.mjs":                    "node --test",
+		"npm run build && NODE_ENV=test node --test; rm -r": "node --test",
+		"c8 node --enable-source-maps --test $(evil)":       "node --test",
+		"node --import tsx --test test/*.ts":                "npx tsx --test",
+		"tsx --test":                                        "npx tsx --test",
+		"bun test --coverage":                               "bun test",
+		"node test.js":                                      "",
+		"bun run test":                                      "",
+		"node --test-only x.js":                             "",
+		"node build.js && other --test":                     "",
+	} {
+		if got := strings.Join(builtinRunner(map[string]string{"build": "tsc", "test": script}), " "); got != want {
+			t.Errorf("%q: %q, want %q", script, got, want)
+		}
+	}
+}
+
+// A test that reads or runs a source file by its path covers it too.
+func TestImpactTestsNamingFiles(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "package.json", `{"scripts": {"test": "node --test"}}`)
+	write(t, dir, "src/a.ts", "export const a = 1\n")
+	write(t, dir, "src/b.ts", "")
+	write(t, dir, "test/a.test.mjs", "const src = readFileSync('src/a.ts', 'utf8'); // not 'src/b.ts'\nrun(\"../src/gone.ts\")\nconst sample = { files: ['src/b.ts'] }\n")
+	write(t, dir, "src/config.js", "entry('src/b.ts')\n") // only tests: elsewhere a path may be anything
+	chdir(t, dir)
+	if out, _, _ := runCLI(t, "impact", "src/a.ts"); !strings.Contains(out, "\n  node --test test/a.test.mjs\n") {
+		t.Errorf("impact:\n%s", out)
+	}
+	if out, _, _ := runCLI(t, "dependents", "src/a.ts"); !strings.Contains(out, "test · names src/a.ts") {
+		t.Errorf("dependents:\n%s", out)
+	}
+	if out, _, _ := runCLI(t, "dependents", "src/b.ts"); !strings.Contains(out, "nothing in the project depends") {
+		t.Errorf("dependents of a file only a comment, sample data and a config name:\n%s", out)
+	}
+}
+
+// What init registers, tests can reach without naming it or the file.
+func TestImpactSymbolThroughInit(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module ex\n")
+	write(t, dir, "all.go", "package ex\n\nvar all []func()\n\nfunc Run() { all[0]() }\n")
+	write(t, dir, "reg.go", "package ex\n\nfunc handler() {}\n\nfunc init() { all = append(all, handler) }\n")
+	write(t, dir, "ex_test.go", "package ex\n\nimport \"testing\"\n\nfunc TestRun(t *testing.T) { Run() }\n")
+	chdir(t, dir)
+	if out, _, _ := runCLI(t, "impact", "reg.go", "--symbol", "handler"); !strings.Contains(out, "\n  go test .\n") {
+		t.Errorf("a test reaching the symbol through init:\n%s", out)
+	}
+}
+
 // Rust integration tests, the files right in a crate's tests/ folder, are
 // cargo test targets: each crate gets its own command, run from the crate.
 // Helpers under tests/ aren't targets, and with autotests = false only the
