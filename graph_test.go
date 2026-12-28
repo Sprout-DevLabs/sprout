@@ -3,6 +3,7 @@ package main
 import (
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -266,5 +267,41 @@ func TestDuplicateGoModulePath(t *testing.T) {
 	})
 	if got := deps(t, g, "cmd/main.go"); !reflect.DeepEqual(got, []string{"pkg/io/io.go"}) {
 		t.Fatalf("the project's own import resolved to %v", got)
+	}
+}
+
+// TestBlindSpots: what the graph couldn't read is said wherever it answers
+// what depends on a file, and nothing is said when it read everything.
+func TestBlindSpots(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "package.json", "{}")
+	write(t, dir, "x.ts", "export const x = 1\n")
+	chdir(t, dir)
+	for _, cmd := range []string{"impact", "dependents", "context"} {
+		if out, _, _ := runCLI(t, cmd, "x.ts"); strings.Contains(out, "incomplete") {
+			t.Errorf("%s: nothing is hidden here:\n%s", cmd, out)
+		}
+	}
+
+	write(t, dir, "A.vue", "<script>import { x } from './x'</script>\n")
+	write(t, dir, "B.vue", "")
+	write(t, dir, "big.ts", "import { x } from './x'\n"+strings.Repeat("// pad\n", maxSourceSize/7+1))
+	write(t, dir, "bad.go", "package p\n\nfunc f() {\n")
+	write(t, dir, "none.go", "not go\n")
+	old := maxGraphFiles
+	maxGraphFiles = 4
+	t.Cleanup(func() { maxGraphFiles = old })
+	write(t, dir, "y.ts", "")
+	want := "May be incomplete, couldn't fully read: 2 .vue files Sprout doesn't read; big.ts (over 512 KB); bad.go, none.go (syntax errors); 1 file past the first 4"
+	for _, cmd := range []string{"impact", "dependents", "context"} {
+		if out, _, _ := runCLI(t, cmd, "x.ts"); !strings.Contains(out, want) {
+			t.Errorf("%s: missing %q in:\n%s", cmd, want, out)
+		}
+		if out, _, _ := runCLI(t, cmd, "x.ts", "--json"); !strings.Contains(out, `"blindSpots":["2 .vue files`) {
+			t.Errorf("%s --json: %s", cmd, out)
+		}
+	}
+	if out, _, _ := runCLI(t, "deps", "x.ts"); strings.Contains(out, "incomplete") {
+		t.Errorf("deps reads only the one file:\n%s", out)
 	}
 }

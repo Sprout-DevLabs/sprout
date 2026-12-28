@@ -29,10 +29,9 @@ import (
 // JS and TS imports skip comments and span lines, and resolve through
 // tsconfig paths and workspace packages (jsresolve.go).
 
-const (
-	maxGraphFiles = 50000
-	maxSourceSize = 512 << 10
-)
+const maxSourceSize = 512 << 10
+
+var maxGraphFiles = 50000 // a variable for tests
 
 // Test code lives in test files or test directories, by each language's
 // convention. Fixtures, examples and vendored code aren't the project's own
@@ -76,6 +75,7 @@ func isTestRel(rel string) bool {
 
 // fileFacts is what one analyzer pass learns about one file.
 type fileFacts struct {
+	broken  bool // Go that doesn't parse
 	symbols []string
 	targets []string  // resolved dependencies (non-Go)
 	goFacts *goFacts  // Go files; resolved once every file is parsed
@@ -172,6 +172,12 @@ func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][
 	linkGo(b, facts, r)
 	r.jvm = linkJVM(b, facts)
 	g := b.build()
+	g.blind = src.blind
+	for i, f := range facts {
+		if f.broken {
+			g.blind.broken = append(g.blind.broken, b.files[i].Rel)
+		}
+	}
 	g.goIfaces, g.goOutside = goDispatch(g, facts, r)
 	g.why = explainer(t, nodes, r, gone)
 	return g
@@ -182,10 +188,11 @@ func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][
 type sources struct {
 	nodes, goMods                           []*Node
 	jsConfigs, jsManifests, pyRoots, cargos []string
+	blind                                   blindSpots
 }
 
 func graphSources(t *Tree, tests bool) sources {
-	var s sources
+	s := sources{blind: blindSpots{unread: map[string]int{}}}
 	walk(t.Root, func(n *Node) {
 		if n.IsDir || n.Missing {
 			return
@@ -200,13 +207,24 @@ func graphSources(t *Tree, tests bool) sources {
 		case "pyproject.toml", "setup.py", "setup.cfg":
 			s.pyRoots = append(s.pyRoots, path.Dir(n.Rel), path.Join(path.Dir(n.Rel), "src"))
 		}
+		if ext := strings.ToLower(path.Ext(n.Name)); (ext == ".vue" || ext == ".svelte" || ext == ".astro") && !inDir(n.Rel, graphSkip) {
+			s.blind.unread[ext]++
+			return
+		}
 		isMod, lang := n.Name == "go.mod", langOf(n.Name) // cheap checks first: this visits every file
 		if (!isMod && lang == "") || inDir(n.Rel, graphSkip) {
 			return
 		}
 		if isMod {
 			s.goMods = append(s.goMods, n)
-		} else if len(s.nodes) < maxGraphFiles && (tests || !isTestRel(n.Rel)) {
+		} else if tests || !isTestRel(n.Rel) {
+			if len(s.nodes) >= maxGraphFiles {
+				s.blind.beyond++
+				return
+			}
+			if n.Size > maxSourceSize {
+				s.blind.large = append(s.blind.large, n.Rel)
+			}
 			s.nodes = append(s.nodes, n)
 		}
 	})
@@ -403,6 +421,7 @@ func parseSource(n *Node, fsPath string, wantSymbols bool, r resolver) fileFacts
 	lang := langOf(n.Name)
 	if lang == "go" {
 		f.symbols, f.goFacts = goDecls(fsPath, src, wantSymbols)
+		f.broken = f.goFacts == nil || f.goFacts.broken
 		return f
 	}
 	if lang == "java" || lang == "kt" {
@@ -457,6 +476,7 @@ func langOf(name string) string {
 // once every file is parsed, because they depend on what other files declare.
 type goFacts struct {
 	pkg       string
+	broken    bool            // it doesn't parse: these are what could be read
 	declares  []string        // top-level names
 	methods   [][2]string     // {receiver type, method}: not links, only what a "uses" reason names
 	uses      map[string]bool // every identifier: same-package references
@@ -471,12 +491,12 @@ type goImport struct{ path, name string } // name is "" unless the import is ren
 // parseGoFile parses a Go file, keeping what it can of one that doesn't
 // parse: a file being edited still declares and uses most of what it did.
 // It's nil for a file without even a package clause.
-func parseGoFile(fset *token.FileSet, filename string, src []byte) *ast.File {
+func parseGoFile(fset *token.FileSet, filename string, src []byte) (file *ast.File, broken bool) {
 	file, err := parser.ParseFile(fset, filename, src, parser.AllErrors)
 	if file == nil || err != nil && (file.Name == nil || file.Name.Name == "" || file.Name.Name == "_") {
-		return nil
+		return nil, true
 	}
-	return file
+	return file, err != nil
 }
 
 // goDecls parses a Go file for its declarations (with signatures when
@@ -484,11 +504,11 @@ func parseGoFile(fset *token.FileSet, filename string, src []byte) *ast.File {
 func goDecls(filename string, src []byte, wantSymbols bool) ([]string, *goFacts) {
 	fset := token.NewFileSet()
 	// Scopes are resolved so a local can be told from a package-level name.
-	file := parseGoFile(fset, filename, src)
+	file, broken := parseGoFile(fset, filename, src)
 	if file == nil {
 		return nil, nil
 	}
-	gf := &goFacts{pkg: file.Name.Name, uses: map[string]bool{}, called: map[string]bool{}, selectors: map[[2]string]bool{}}
+	gf := &goFacts{pkg: file.Name.Name, broken: broken, uses: map[string]bool{}, called: map[string]bool{}, selectors: map[[2]string]bool{}}
 	goRefs(file, gf, goImports(file, gf))
 	goDeclares(file, gf)
 	if !wantSymbols {
