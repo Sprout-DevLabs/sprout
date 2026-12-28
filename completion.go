@@ -339,8 +339,8 @@ uses. \fB\-\-depth\fR follows more hops (\-1 for all); results past the first ho
 which file they were reached through.
 .PP
 \fBsprout impact\fR lists what a change could affect: every file that depends on the
-changed ones, directly or through others, and the tests that reach them, with a
-\fBgo test\fR command for Go. The change is the files named, or the uncommitted
+changed ones, directly or through others, the tests that reach them, with the
+command to run them, and the files that usually change in the same commits. The change is the files named, or the uncommitted
 changes, \fB\-\-staged\fR, \fB\-\-diff\fR \fIrev\fR or \fB\-\-commit\fR \fIrev\fR.
 .PP
 \fBsprout check\fR reports imports that break the rules in \fI.sproutrules\fR at the
@@ -350,7 +350,8 @@ project root, one \fIfrom\fR \-> \fIto\fR per line, each a glob on paths from th
 .PP
 \fBsprout context\fR prints what to know before editing a file, fitted to a token
 budget (\fB\-\-budget\fR, default 1500): what it declares, the signatures it uses from
-each dependency, the files that use it and why, and the tests that reach it.
+each dependency, the files that use it and why, the tests that reach it, and the
+files that usually change in the same commits.
 .PP
 \fBsprout tour\fR gives an offline reading plan for a local directory: a README
 excerpt, detected ecosystems, layout, likely entry points and commonly used files.

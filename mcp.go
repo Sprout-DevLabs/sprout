@@ -192,7 +192,8 @@ var graphTools = []mcpTool{
 		Name: "impact",
 		Description: "What a change could break: every file depending on the changed ones, directly or through " +
 			"others, and the tests to run, with the command to run them (go test narrowed with -run, pytest, " +
-			"vitest or jest, cargo test --test). The change is the given files, or from git: uncommitted changes (default), " +
+			"vitest or jest, cargo test --test), and files history says usually change with these but didn't, even ones " +
+			"no import links, like a schema or a stylesheet. The change is the given files, or from git: uncommitted changes (default), " +
 			"staged, a revision range, or one commit. For one function, class, type or variable, give one file " +
 			"and symbol. Use after editing, before running tests or opening a pull request.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
@@ -232,8 +233,8 @@ var graphTools = []mcpTool{
 	{
 		Name: "context",
 		Description: "Everything to know before editing one file, fitted to a token budget: what it declares, " +
-			"the signatures it uses from each dependency, the files that use it and why, and the tests that " +
-			"reach it. Call before editing a file you haven't read the neighbours of.",
+			"the signatures it uses from each dependency, the files that use it and why, the tests that " +
+			"reach it, and the files that usually change with it. Call before editing a file you haven't read the neighbours of.",
 		InputSchema: fileSchema(map[string]any{
 			"budget": map[string]any{"type": "integer", "description": "Approximate token budget (default 1500)."},
 		}),
