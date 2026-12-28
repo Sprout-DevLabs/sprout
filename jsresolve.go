@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path"
@@ -47,9 +48,47 @@ func stripJSComments(src []byte) []byte {
 				out[i], out[i+1] = ' ', ' '
 				i++
 			}
+		case c == '/' && regexAt(out, i):
+			i = skipRegex(out, i)
 		}
 	}
 	return out
+}
+
+// regexAt reports whether the / at i opens a regular expression rather than
+// divides or closes a JSX tag, from what comes before it: an operator, an
+// arrow, an opening bracket or a keyword.
+func regexAt(code []byte, i int) bool {
+	before := bytes.TrimRight(code[max(0, i-64):i], " \t\r\n")
+	if len(before) == 0 {
+		return i < 64 // the file starts with it
+	}
+	if bytes.IndexByte([]byte("(,=:[!&|?;{+-*%~^"), before[len(before)-1]) >= 0 {
+		return true
+	}
+	return bytes.HasSuffix(before, []byte("=>")) || regexKeyword.Match(before)
+}
+
+var regexKeyword = regexp.MustCompile(`(?:^|[^\w$.])(?:return|typeof|case|in|of|do|else|void|await|yield)$`)
+
+// skipRegex moves past the regular expression opening at i, and returns
+// where it closes: quotes inside it open no string. If it doesn't close on
+// its line it wasn't one, and i is returned.
+func skipRegex(code []byte, i int) int {
+	class := false // inside [...], a / is itself
+	for j := i + 1; j < len(code) && code[j] != '\n'; j++ {
+		switch c := code[j]; {
+		case c == '\\':
+			j++
+		case c == '[':
+			class = true
+		case c == ']':
+			class = false
+		case c == '/' && !class:
+			return j
+		}
+	}
+	return i
 }
 
 // skipLiteral moves past the string or template literal opening at i, and
