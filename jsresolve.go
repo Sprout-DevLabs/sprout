@@ -119,14 +119,15 @@ func blankUntil(out []byte, i int, end func(int) bool) int {
 	return i
 }
 
-// componentScript is the JavaScript or TypeScript in a Vue, Svelte or Astro
-// file: its <script> blocks and Astro's frontmatter, with every other byte
+// componentScript is the JavaScript or TypeScript in a Vue, Svelte, Astro or
+// MDX file: its <script> blocks, Astro's frontmatter, or MDX's import and
+// export statements, with every other byte
 // blanked so markup and HTML comments aren't read as code. A script's src is
 // added as an import. Other files are returned as they are.
 // ponytail: an import() in markup, like Svelte's {#await import("./x")}, is lost.
 func componentScript(name string, src []byte) []byte {
 	ext := strings.ToLower(path.Ext(name))
-	if ext != ".vue" && ext != ".svelte" && ext != ".astro" {
+	if ext != ".vue" && ext != ".svelte" && ext != ".astro" && ext != ".mdx" {
 		return src
 	}
 	out := make([]byte, len(src))
@@ -134,6 +135,10 @@ func componentScript(name string, src []byte) []byte {
 		if out[i] = ' '; c == '\n' {
 			out[i] = c
 		}
+	}
+	if ext == ".mdx" {
+		mdxStatements(out, src)
+		return out
 	}
 	i := 0
 	if m := astroFrontmatter.FindSubmatchIndex(src); m != nil && ext == ".astro" {
@@ -172,6 +177,42 @@ func componentScript(name string, src []byte) []byte {
 	}
 	return out
 }
+
+// mdxStatements copies src's import and export statements to out, which is
+// src blanked. In MDX they start a paragraph and run to the next blank line;
+// in a fenced code block they're an example.
+func mdxStatements(out, src []byte) {
+	fence, code, after := "", false, true // after: a blank line or the start came before
+	for at := 0; at < len(src); {
+		end := len(src)
+		if i := bytes.IndexByte(src[at:], '\n'); i >= 0 {
+			end = at + i + 1
+		}
+		line := string(src[at:end])
+		text := strings.TrimSpace(line)
+		switch m := mdFence.FindStringSubmatch(line); {
+		case fence != "":
+			if m != nil && strings.HasPrefix(m[1], fence) && m[2] == "" {
+				fence = ""
+			}
+		case m != nil && !code:
+			fence = m[1]
+		case text == "":
+			code = false
+		case code || after && mdxStatement.MatchString(line):
+			code = true
+			copy(out[at:end], src[at:end])
+		}
+		// Frontmatter's closing --- ends a block as a blank line does.
+		after = text == "" || text == "---"
+		at = end
+	}
+}
+
+var (
+	mdFence      = regexp.MustCompile("^[ \\t>]*(?:[-*+] +|\\d+[.)] +)?(`{3,}|~{3,})[ \\t]*([^\\n]*?)\\s*$")
+	mdxStatement = regexp.MustCompile(`^(?:import|export)\b`)
+)
 
 var (
 	astroFrontmatter = regexp.MustCompile(`(?s)\A\s*---(.*?\n)---`)

@@ -27,7 +27,7 @@ claude mcp add sprout -- sprout mcp   # give Claude Code the same map (other age
 **No install, with Go:** `go run github.com/Sprout-DevLabs/sprout@latest tour`.
 
 One small binary, standard library only. Reads Go, TypeScript/JavaScript,
-Vue, Svelte, Astro, Python, Rust, Java and Kotlin. 📖 [Docs](https://sprout-devlabs.github.io/sprout-web/docs/)
+Vue, Svelte, Astro, MDX, Python, Rust, Java and Kotlin. 📖 [Docs](https://sprout-devlabs.github.io/sprout-web/docs/)
 · ⭐ If Sprout saves you or your agent some digging, [a star](https://github.com/Sprout-DevLabs/sprout/stargazers) helps others find it.
 
 ## Install
@@ -324,11 +324,11 @@ $ sprout dependents graph.go --depth 2
 
 Go is resolved to the file that declares what's used. Other languages are
 resolved from their imports: tsconfig `paths`, workspace packages and the
-aliases SvelteKit, Nuxt and Vite projects use for TypeScript, Vue, Svelte and Astro, real source roots for Python, crates, `use` trees and workspace
+aliases SvelteKit, Nuxt and Vite projects use for TypeScript, Vue, Svelte, Astro and MDX, real source roots for Python, crates, `use` trees and workspace
 crates for Rust, and, for Java and Kotlin, the names a file uses from its own
 package too, which need no import. `tools/accuracy` checks this against each language's own
 tooling. A JavaScript or Python test that passes a source file's path to a
-call, as in `readFileSync("src/a.ts")`, counts as using it. Files that could hold links Sprout doesn't see (`.mdx`, source over 512 KB, Go with syntax errors) are named under the result. To map a folder named `deps` or `dependents`, write `./deps`.
+call, as in `readFileSync("src/a.ts")`, counts as using it. Files that could hold links Sprout doesn't see (source over 512 KB, Go with syntax errors) are named under the result. To map a folder named `deps` or `dependents`, write `./deps`.
 
 ## `--ai`: context for LLMs
 

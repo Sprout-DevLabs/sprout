@@ -38,7 +38,7 @@ type Graph struct {
 	fwd    []FileID
 	revOff []int32 // Dependents(id) is rev[revOff[id]:revOff[id+1]]
 	rev    []FileID
-	usedBy []int32 // dependents that aren't tests
+	usedBy []int32 // dependents that aren't tests or .mdx pages
 
 	blind blindSpots
 
@@ -50,24 +50,15 @@ type Graph struct {
 
 // blindSpots are the files that could hold links the graph doesn't have.
 type blindSpots struct {
-	unread map[string]int // extension Sprout doesn't parse -> how many files
-	large  []string       // over maxSourceSize
-	broken []string       // Go files that don't parse: what's left of them is in the graph
-	beyond int            // past maxGraphFiles
+	large  []string // over maxSourceSize
+	broken []string // Go files that don't parse: what's left of them is in the graph
+	beyond int      // past maxGraphFiles
 }
 
 // BlindSpots says what the graph couldn't see, for whoever is told that
 // nothing depends on a file. It's empty when the graph saw everything.
 func (g *Graph) BlindSpots() []string {
 	var out []string
-	exts := make([]string, 0, len(g.blind.unread))
-	for ext := range g.blind.unread {
-		exts = append(exts, ext)
-	}
-	sort.Strings(exts)
-	for _, ext := range exts {
-		out = append(out, plural(g.blind.unread[ext], ext+" file")+" Sprout doesn't read")
-	}
 	list := func(files []string, why string) {
 		if len(files) > 0 {
 			out = append(out, printable(strings.Join(capList(files, 3), ", "))+" ("+why+")")
@@ -140,7 +131,7 @@ func (g *Graph) Deps(id FileID) []FileID { return g.fwd[g.fwdOff[id]:g.fwdOff[id
 // Dependents are the files that depend on id, in ID order. The slice is shared: don't modify it.
 func (g *Graph) Dependents(id FileID) []FileID { return g.rev[g.revOff[id]:g.revOff[id+1]] }
 
-// UsedBy counts id's dependents that aren't tests.
+// UsedBy counts id's dependents that aren't tests or .mdx pages.
 func (g *Graph) UsedBy(id FileID) int { return int(g.usedBy[id]) }
 
 // Ranked returns the non-test files that other code uses, most used first.
@@ -217,7 +208,7 @@ func (b *graphBuilder) build() *Graph {
 	for _, x := range uniq {
 		g.fwdOff[x.from+1]++
 		g.revOff[x.to+1]++
-		if !b.files[x.from].Test {
+		if f := b.files[x.from]; !f.Test && !strings.HasSuffix(f.Rel, ".mdx") { // a page of prose isn't code using it
 			g.usedBy[x.to]++
 		}
 	}

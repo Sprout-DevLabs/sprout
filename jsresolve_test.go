@@ -75,6 +75,20 @@ func TestComponentImports(t *testing.T) {
 	}
 }
 
+// MDX imports where MDX does: in statements that start a paragraph, not in
+// prose or in code blocks. A page isn't code that uses what it shows.
+func TestMDXImports(t *testing.T) {
+	g := graphFor(t, map[string]string{
+		"a.ts": "", "b.ts": "", "c.ts": "", "d.ts": "", "no.ts": "",
+		"page.mdx": "---\ntitle: import './no'\n---\nimport A from './a'\nimport {\n  B,\n} from './b'\n\nTo use it,\nimport './no' first.\n\n" +
+			"````md\n```ts\nimport './no'\n```\n\nimport './no'\n````\n\n> ~~~\n> x\n> ~~~\n\nexport { c } from './c'\n\n- ```js\n\nimport './no'\n\n  ```\n\nimport './d'\n\n    import './no'\n",
+	})
+	wantDeps(t, g, "page.mdx", "a.ts", "b.ts", "c.ts", "d.ts")
+	if n := usedBy(g, "a.ts"); n != 0 {
+		t.Errorf("a.ts is used by %d files, want 0: only a page shows it", n)
+	}
+}
+
 // SvelteKit, Nuxt and Vite aliases work without a tsconfig, from the
 // nearest package.json, and only for files that exist.
 func TestFrameworkAliases(t *testing.T) {

@@ -40,7 +40,7 @@ type queryResult struct {
 // try instead.
 func notInGraph(rel string) string {
 	if langOf(rel) == "" {
-		return rel + " isn't source code Sprout reads (Go, TypeScript/JavaScript, Vue, Svelte, Astro, Python, Rust, Java, Kotlin). For an overview of the project, try sprout tour"
+		return rel + " isn't source code Sprout reads (Go, TypeScript/JavaScript, Vue, Svelte, Astro, MDX, Python, Rust, Java, Kotlin). For an overview of the project, try sprout tour"
 	}
 	return rel + " isn't in the dependency graph: it's ignored, vendored or very large"
 }

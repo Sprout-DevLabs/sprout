@@ -283,8 +283,6 @@ func TestBlindSpots(t *testing.T) {
 		}
 	}
 
-	write(t, dir, "a.mdx", "import { x } from './x'\n")
-	write(t, dir, "b.mdx", "")
 	write(t, dir, "big.ts", "import { x } from './x'\n"+strings.Repeat("// pad\n", maxSourceSize/7+1))
 	write(t, dir, "bad.go", "package p\n\nfunc f() {\n")
 	write(t, dir, "none.go", "not go\n")
@@ -292,12 +290,12 @@ func TestBlindSpots(t *testing.T) {
 	maxGraphFiles = 4
 	t.Cleanup(func() { maxGraphFiles = old })
 	write(t, dir, "y.ts", "")
-	want := "May be incomplete, couldn't fully read: 2 .mdx files Sprout doesn't read; big.ts (over 512 KB); bad.go, none.go (syntax errors); 1 file past the first 4"
+	want := "May be incomplete, couldn't fully read: big.ts (over 512 KB); bad.go, none.go (syntax errors); 1 file past the first 4"
 	for _, cmd := range []string{"impact", "dependents", "context"} {
 		if out, _, _ := runCLI(t, cmd, "x.ts"); !strings.Contains(out, want) {
 			t.Errorf("%s: missing %q in:\n%s", cmd, want, out)
 		}
-		if out, _, _ := runCLI(t, cmd, "x.ts", "--json"); !strings.Contains(out, `"blindSpots":["2 .mdx files`) {
+		if out, _, _ := runCLI(t, cmd, "x.ts", "--json"); !strings.Contains(out, `"blindSpots":["big.ts (over 512 KB)"`) {
 			t.Errorf("%s --json: %s", cmd, out)
 		}
 	}
