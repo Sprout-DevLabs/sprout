@@ -1,8 +1,12 @@
 {
   "private": true,
-  "description": "Ground truth for tools/accuracy: the TypeScript compiler, and a Kotlin grammar",
+  "description": "Ground truth for tools/accuracy: the TypeScript compiler, the compilers of component files, and a Kotlin grammar",
   "dependencies": {
+    "@astrojs/compiler": "4.0.0",
+    "@mdx-js/mdx": "3.1.1",
     "@tree-sitter-grammars/tree-sitter-kotlin": "1.1.0",
+    "@vue/compiler-sfc": "3.5.48",
+    "svelte": "5.63.0",
     "typescript": "5.9.3",
     "web-tree-sitter": "0.25.10"
   }

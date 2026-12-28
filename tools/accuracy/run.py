@@ -52,7 +52,7 @@ def fetch(repo):
     return d
 
 
-def truth(lang, repo_dir, graph_file):
+def truth(lang, repo_dir, graph_file, paths=None):
     cmd = {
         "js": [tool("node"), os.path.join(HERE, "truth", "ts.mjs")],
         "py": [sys.executable, os.path.join(HERE, "truth", "py.py")],
@@ -62,7 +62,8 @@ def truth(lang, repo_dir, graph_file):
         "kt": [tool("node"), os.path.join(HERE, "truth", "kt.mjs")],
     }[lang]
     cmd[0] = tool(cmd[0])
-    return json.loads(sh(*cmd, repo_dir, graph_file, cwd=ROOT, out=subprocess.PIPE).stdout)
+    extra = [json.dumps(paths)] if lang == "js" and paths else []
+    return json.loads(sh(*cmd, repo_dir, graph_file, *extra, cwd=ROOT, out=subprocess.PIPE).stdout)
 
 
 def spec_match(lang, sprout, want):
@@ -140,7 +141,7 @@ def main():
         repos = [r for r in repos if r["name"] in names]
     baseline = json.load(open(BASELINE)) if os.path.exists(BASELINE) else {}
     scored, problems = set(), []
-    if not os.path.exists(os.path.join(HERE, "node_modules", "web-tree-sitter")):
+    if not os.path.exists(os.path.join(HERE, "node_modules", "svelte")):
         sh(tool("npm"), "ci", "--no-audit", "--no-fund", "--silent", cwd=HERE)
     os.makedirs(os.path.join(CACHE, "out"), exist_ok=True)
 
@@ -156,10 +157,10 @@ def main():
         files = json.load(open(graph_file))["files"]
         for lang in LANGS:
             mine = [f for f in files if f["lang"] == lang]
-            if not mine:
+            if not mine or lang not in repo.get("langs", LANGS):
                 continue
             print(f"{repo['name']}: {LANGS[lang]} ground truth", file=sys.stderr)
-            n, report = score(lang, mine, truth(lang, d, graph_file))
+            n, report = score(lang, mine, truth(lang, d, graph_file, repo.get("paths")))
             if not n["want"] and not n["got"] and not n["imports"]:
                 continue  # nothing links here: stray scripts in another language's repository
             with open(os.path.join(CACHE, "out", f"{repo['name']}-{lang}.txt"), "w") as out:

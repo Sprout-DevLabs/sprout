@@ -27,6 +27,10 @@
     "missed": 0,
     "wrong": 1
   },
+  "koel js": {
+    "missed": 0,
+    "wrong": 0
+  },
   "kubernetes go": {
     "missed": 119,
     "wrong": 0
@@ -51,12 +55,20 @@
     "missed": 3,
     "wrong": 12
   },
+  "open-webui js": {
+    "missed": 0,
+    "wrong": 5
+  },
   "release-drafter js": {
     "missed": 0,
     "wrong": 0
   },
   "ripgrep rs": {
     "missed": 4,
+    "wrong": 1
+  },
+  "starlight js": {
+    "missed": 0,
     "wrong": 1
   },
   "taxonomy js": {
