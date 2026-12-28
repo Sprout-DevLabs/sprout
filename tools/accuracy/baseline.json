@@ -19,6 +19,14 @@
     "missed": 0,
     "wrong": 0
   },
+  "gson java": {
+    "missed": 0,
+    "wrong": 0
+  },
+  "jsoup java": {
+    "missed": 0,
+    "wrong": 1
+  },
   "kubernetes go": {
     "missed": 119,
     "wrong": 0
@@ -30,6 +38,18 @@
   "ky js": {
     "missed": 0,
     "wrong": 0
+  },
+  "nowinandroid kt": {
+    "missed": 0,
+    "wrong": 4
+  },
+  "okio java": {
+    "missed": 0,
+    "wrong": 0
+  },
+  "okio kt": {
+    "missed": 3,
+    "wrong": 12
   },
   "release-drafter js": {
     "missed": 0,

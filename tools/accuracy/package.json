@@ -1,7 +1,9 @@
 {
   "private": true,
-  "description": "Ground truth for tools/accuracy: the TypeScript compiler's import listing and module resolution",
+  "description": "Ground truth for tools/accuracy: the TypeScript compiler, and a Kotlin grammar",
   "dependencies": {
-    "typescript": "5.9.3"
+    "@tree-sitter-grammars/tree-sitter-kotlin": "1.1.0",
+    "typescript": "5.9.3",
+    "web-tree-sitter": "0.25.10"
   }
 }

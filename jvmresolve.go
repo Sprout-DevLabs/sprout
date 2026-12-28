@@ -12,47 +12,139 @@ import (
 // imports: what's in its package, what it imports by name, and, under an
 // import ending in .*, whichever of that package's names it uses.
 //
-// ponytail: names are matched as words, so a local that shares a top-level
-// function's name counts as a use, and a name only inside a Kotlin string
-// template or written out in full (com.acme.Foo) isn't seen.
+// ponytail: names are matched as words, with the scoping rules that need no
+// types: a name after a dot is an extension or nothing, and one the file
+// declares or imports itself isn't the package's. A name only inside a Kotlin
+// string template isn't seen.
 
-// jvmFacts is what one Java or Kotlin file declares and refers to.
+// jvmFacts is what one Java or Kotlin file declares and refers to. An
+// extension is declared as ".name", and a name that can mean one is used as
+// ".name" too; an expect declaration is also "expect name", which its actual
+// uses.
 type jvmFacts struct {
 	pkg      string
-	declares []string        // top-level names
+	declares []string        // top-level names other files can see
 	imports  []string        // as written, a trailing .* included
-	uses     map[string]bool // every identifier in its code
+	full     map[string]bool // dotted names in code, which may spell out a package
+	uses     map[string]bool // names its code may take from its package or a .* import
 }
 
 var (
 	jvmPackage = regexp.MustCompile(`(?m)(?:^|;)\s*package\s+([\w.]+)`)
-	jvmImport  = regexp.MustCompile(`(?m)(?:^|;)[ \t]*import\s+(?:static\s+)?(\w+(?:\.\w+)*(?:\.\*)?)`)
-	jvmWord    = regexp.MustCompile(`[A-Za-z_]\w*`)
-	jvmType    = regexp.MustCompile(`\b(?:class|interface|enum|record|object|typealias)\s+([A-Za-z_]\w*)`)
-	ktMember   = regexp.MustCompile(`\b(?:fun|val|var)\s+(?:<[^>]*>\s*)?(?:[\w<>?, *]+\.)*([A-Za-z_]\w*)`)
+	jvmImport  = regexp.MustCompile(`(?m)(?:^|;)[ \t]*import\s+(?:static\s+)?(\w+(?:\.\w+)*(?:\.\*)?)(?:[ \t]+as[ \t]+(\w+))?`)
+	jvmType    = regexp.MustCompile(`\b(?:enum\s+class|class|interface|enum|record|object|typealias)\s+([A-Za-z_]\w*)`)
+	// The keyword, a receiver if it's an extension, and the name. Lengths are
+	// bounded, or a file of nothing but "val val val" takes minutes.
+	ktMember = regexp.MustCompile(`\b(fun|val|var)\s+(?:<[^>]{0,99}>\s*)?((?:[\w<>?, *]{1,99}\.){0,8})([A-Za-z_]\w*)`)
+	ktMany   = regexp.MustCompile(`\b(?:val|var|for)\s*\(([^()]*)`) // val (a, b), for (x in xs)
+	ktMark   = regexp.MustCompile(`\b(?:private|expect|actual)\b`)
 )
 
 func parseJVM(lang, name string, src []byte) *jvmFacts {
 	code := stripJVM(src)
-	f := &jvmFacts{uses: map[string]bool{}}
-	if m := jvmPackage.FindStringSubmatch(code); m != nil {
-		f.pkg = m[1]
+	f := &jvmFacts{uses: map[string]bool{}, full: map[string]bool{}}
+	body := code
+	if m := jvmPackage.FindStringSubmatchIndex(code); m != nil {
+		f.pkg, body = code[m[2]:m[3]], code[m[1]:]
 	}
-	for _, m := range jvmImport.FindAllStringSubmatch(code, -1) {
-		f.imports = append(f.imports, m[1])
+	imports := jvmImport.FindAllStringSubmatchIndex(body, -1)
+	header := body
+	if len(imports) > 0 {
+		body = body[imports[len(imports)-1][1]:]
 	}
-	body := jvmImport.ReplaceAllString(jvmPackage.ReplaceAllString(code, ""), "")
-	for _, w := range jvmWord.FindAllString(body, -1) {
-		f.uses[w] = true
-	}
-	top := jvmTopLevel(body)
-	for _, m := range jvmType.FindAllStringSubmatch(top, -1) {
-		f.declares = append(f.declares, m[1])
+	own := map[string]bool{}  // types, functions and imports: name is the file's, whatever follows
+	vars := map[string]bool{} // variables and parameters: name( is still a function
+	declared := map[int]bool{}
+	for _, m := range jvmType.FindAllStringSubmatchIndex(body, -1) {
+		own[body[m[2]:m[3]]], declared[m[2]] = true, true
 	}
 	if lang == "kt" {
-		members := ktMember.FindAllStringSubmatch(top, -1)
+		for _, m := range ktMember.FindAllStringSubmatchIndex(body, -1) {
+			declared[m[6]] = true
+			name := body[m[6]:m[7]]
+			switch isFun := body[m[2]:m[3]] == "fun"; {
+			case m[4] != m[5]: // an extension
+			case !isFun:
+				vars[name] = true
+			case name[0] >= 'a': // fun Deflater() is a factory, beside the class
+				own[name] = true
+			}
+		}
+		for _, m := range ktMany.FindAllStringSubmatch(body, -1) {
+			names, _, _ := strings.Cut(m[1], " in ")
+			for _, v := range jvmWords(names) {
+				vars[names[v[0]:v[1]]] = true
+			}
+		}
+	}
+	for _, m := range imports {
+		spec := header[m[2]:m[3]]
+		f.imports = append(f.imports, spec)
+		if m[4] >= 0 {
+			own[header[m[4]:m[5]]] = true
+		} else if !strings.HasSuffix(spec, ".*") {
+			own[spec[strings.LastIndexByte(spec, '.')+1:]] = true
+		}
+	}
+	words := jvmWords(body)
+	next := func(m [2]int) string { return strings.TrimLeft(body[m[1]:min(len(body), m[1]+40)], " \t\r\n") }
+	if lang == "kt" { // name: is a parameter, name = one being passed or a variable
+		for _, m := range words {
+			if after := next(m); strings.HasPrefix(after, ":") && !strings.HasPrefix(after, "::") {
+				vars[body[m[0]:m[1]]] = true
+			}
+		}
+	}
+	chain := "" // the dotted name so far
+	for _, m := range words {
+		w := body[m[0]:m[1]]
+		before := strings.TrimRight(body[max(0, m[0]-40):m[0]], " \t\r\n")
+		after := next(m)
+		if chain != "" && len(chain) < 256 && strings.HasSuffix(before, ".") {
+			chain += "." + w
+		} else {
+			chain = w
+		}
+		if !strings.HasPrefix(after, ".") && chain != w {
+			f.full[chain] = true
+		}
+		switch {
+		case declared[m[0]]:
+		case strings.HasSuffix(before, ".") && !strings.HasSuffix(before, ".."), // not a range or varargs
+			strings.HasSuffix(before, "::") && len(before) > 2 && isWord(before[len(before)-3]):
+			f.uses["."+w] = true
+		case own[w], vars[w] && !strings.HasPrefix(after, "("):
+		case lang == "kt" && strings.HasPrefix(after, "=") && !strings.HasPrefix(after, "==") && !strings.HasSuffix(before, ":"): // write(sink = out)
+		default:
+			f.uses[w], f.uses["."+w] = true, true
+		}
+	}
+	top := jvmTopLevel(body)
+	declare := func(at int, name string) {
+		before := top[max(0, at-99):at] // modifiers, on the same line
+		marks := ktMark.FindAllString(before[strings.LastIndexByte(before, '\n')+1:], -1)
+		if lang == "kt" && slices.Contains(marks, "private") { // to its file
+			return
+		}
+		f.declares = append(f.declares, name)
+		if slices.Contains(marks, "expect") {
+			f.declares = append(f.declares, "expect "+name)
+		}
+		if slices.Contains(marks, "actual") {
+			f.uses["expect "+name] = true
+		}
+	}
+	for _, m := range jvmType.FindAllStringSubmatchIndex(top, -1) {
+		declare(m[0], top[m[2]:m[3]])
+	}
+	if lang == "kt" {
+		members := ktMember.FindAllStringSubmatchIndex(top, -1)
 		for _, m := range members {
-			f.declares = append(f.declares, m[1])
+			dot := ""
+			if m[4] != m[5] {
+				dot = "."
+			}
+			declare(m[0], dot+top[m[6]:m[7]])
 		}
 		// Java calls Util.kt's functions as UtilKt.f().
 		if stem := strings.TrimSuffix(name, path.Ext(name)); len(members) > 0 && stem != "" {
@@ -60,6 +152,28 @@ func parseJVM(lang, name string, src []byte) *jvmFacts {
 		}
 	}
 	return f
+}
+
+// jvmWords is where each identifier in code is.
+func jvmWords(code string) [][2]int {
+	var words [][2]int
+	for i := 0; i < len(code); i++ {
+		if !isWord(code[i]) {
+			continue
+		}
+		from := i
+		for i < len(code) && isWord(code[i]) {
+			i++
+		}
+		if code[from] > '9' { // not a number
+			words = append(words, [2]int{from, i})
+		}
+	}
+	return words
+}
+
+func isWord(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // stripJVM blanks comments and the text of strings and characters.
@@ -149,8 +263,10 @@ func (x jvmIndex) resolve(spec string, used map[string]bool) []string {
 		if i < 0 {
 			return nil
 		}
-		if files := x[p[:i]][p[i+1:]]; files != nil {
-			return files
+		names, name := x[p[:i]], p[i+1:]
+		if files := slices.Concat(names[name], names["."+name]); files != nil {
+			slices.Sort(files)
+			return slices.Compact(files)
 		}
 		p = p[:i]
 	}
@@ -191,6 +307,9 @@ func linkJVM(b *graphBuilder, facts []fileFacts) jvmIndex {
 		for _, spec := range f.jvm.imports {
 			link(x.resolve(spec, f.jvm.uses))
 		}
+		for name := range f.jvm.full {
+			link(x.resolve(name, nil))
+		}
 	}
 	return x
 }
@@ -203,10 +322,19 @@ func jvmReason(x jvmIndex, ff, tf *jvmFacts, to string) string {
 			return "imports " + spec
 		}
 	}
+	full := ""
+	for name := range ff.full {
+		if (full == "" || name < full) && slices.Contains(x.resolve(name, nil), to) {
+			full = name
+		}
+	}
+	if full != "" {
+		return "uses " + full
+	}
 	var names []string
 	for _, name := range tf.declares {
-		if ff.uses[name] && !slices.Contains(names, name) {
-			names = append(names, name)
+		if bare := strings.TrimPrefix(name, "."); ff.uses[name] && !slices.Contains(names, bare) {
+			names = append(names, bare)
 		}
 	}
 	return "uses " + someOf(names)

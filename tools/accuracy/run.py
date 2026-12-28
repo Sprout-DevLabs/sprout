@@ -7,7 +7,7 @@
 
 Repositories are fetched at their pinned commit into tools/accuracy/.cache.
 Each missed and wrong link is written to .cache/out/<repo>-<lang>.txt.
-Needs Go, Node and Python 3.11+; see README.md for what each number means.
+Needs Go, Node, Python 3.11+ and a JDK (17+); see README.md for what each number means.
 """
 
 import collections
@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))  # the sprout module
 CACHE = os.environ.get("SPROUT_ACCURACY_CACHE", os.path.join(HERE, ".cache"))
 BASELINE = os.path.join(HERE, "baseline.json")
-LANGS = {"js": "TS/JS", "py": "Python", "go": "Go", "rs": "Rust"}
+LANGS = {"js": "TS/JS", "py": "Python", "go": "Go", "rs": "Rust", "java": "Java", "kt": "Kotlin"}
 
 
 def tool(name):
@@ -31,7 +31,7 @@ def tool(name):
     it isn't installed."""
     found = shutil.which(name)
     if not found:
-        sys.exit(f"{name} not found on PATH; tools/accuracy needs Go, Node and git")
+        sys.exit(f"{name} not found on PATH; tools/accuracy needs Go, Node, a JDK (17+) and git")
     return found
 
 
@@ -58,7 +58,10 @@ def truth(lang, repo_dir, graph_file):
         "py": [sys.executable, os.path.join(HERE, "truth", "py.py")],
         "rs": [sys.executable, os.path.join(HERE, "truth", "rs.py")],
         "go": [tool("go"), "run", "./tools/accuracy/truth/gotruth"],
+        "java": ["java", os.path.join(HERE, "truth", "Jvm.java")],
+        "kt": [tool("node"), os.path.join(HERE, "truth", "kt.mjs")],
     }[lang]
+    cmd[0] = tool(cmd[0])
     return json.loads(sh(*cmd, repo_dir, graph_file, cwd=ROOT, out=subprocess.PIPE).stdout)
 
 
@@ -88,6 +91,8 @@ def score(lang, files, t):
         else:
             want = set(tr["targets"])
             got = set(f["deps"])
+            if lang == "java":  # javac can't see Kotlin files, so it can't judge a link to one
+                got = {d for d in got if not d.endswith(".kt")}
             ok = want | set(tr.get("altTargets", []))
             local, specs = list(tr["localSpecs"]), f["specs"]
             n["imports"] += len(local)
@@ -135,7 +140,7 @@ def main():
         repos = [r for r in repos if r["name"] in names]
     baseline = json.load(open(BASELINE)) if os.path.exists(BASELINE) else {}
     scored, problems = set(), []
-    if not os.path.exists(os.path.join(HERE, "node_modules", "typescript")):
+    if not os.path.exists(os.path.join(HERE, "node_modules", "web-tree-sitter")):
         sh(tool("npm"), "ci", "--no-audit", "--no-fund", "--silent", cwd=HERE)
     os.makedirs(os.path.join(CACHE, "out"), exist_ok=True)
 
