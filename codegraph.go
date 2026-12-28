@@ -67,6 +67,9 @@ func isTestRel(rel string) bool {
 		// hold shared helpers and e2e frameworks that other code imports.
 		return strings.HasSuffix(base, "_test.go")
 	}
+	if l := langOf(base); (l == "java" || l == "kt") && isJVMTest(rel) {
+		return true
+	}
 	return strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") || strings.HasPrefix(base, "test_") ||
 		strings.HasSuffix(base, "_test.py") || inDir(rel, testDirs)
 }
@@ -74,8 +77,9 @@ func isTestRel(rel string) bool {
 // fileFacts is what one analyzer pass learns about one file.
 type fileFacts struct {
 	symbols []string
-	targets []string // resolved dependencies (non-Go)
-	goFacts *goFacts // Go files; resolved once every file is parsed
+	targets []string  // resolved dependencies (non-Go)
+	goFacts *goFacts  // Go files; resolved once every file is parsed
+	jvm     *jvmFacts // Java and Kotlin files; the same
 }
 
 // jsConfigPath maps a config path relative to root to a readable file, or "".
@@ -120,7 +124,7 @@ func buildGraph(root string, t *Tree, tests, symbols bool) *Graph {
 
 // buildGraphWith is buildGraph with deleted files in the graph too, so
 // what still depends on them can be found. gone maps their paths to what
-// they held, which only Go needs: it links to what files declare.
+// they held, which Go, Java and Kotlin need: they link to what files declare.
 func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][]byte) *Graph {
 	src := graphSources(t, tests)
 	nodes := src.nodes
@@ -137,7 +141,7 @@ func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][
 		b.add(GraphFile{Rel: n.Rel, Test: isTestRel(n.Rel), Gone: n.Missing})
 		exists[n.Rel] = true
 	}
-	r := resolver{exists: exists, goModules: goModules(t, src.goMods), javaIndex: javaIndex(nodes), pyRoots: src.pyRoots}
+	r := resolver{exists: exists, goModules: goModules(t, src.goMods), pyRoots: src.pyRoots}
 	r.pyExports = pyReexports(nodes, t, r)
 	r.rs = loadRSProject(src.cargos, func(rel string) string { return filepath.Join(root, filepath.FromSlash(rel)) }, exists)
 	if len(src.jsConfigs)+len(src.jsManifests) > 0 {
@@ -148,7 +152,10 @@ func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][
 	facts := make([]fileFacts, len(nodes))
 	inParallel(len(nodes), func(i int) {
 		if nodes[i].Missing {
-			if _, gf := goDecls(nodes[i].Rel, gone[nodes[i].Rel], false); gf != nil {
+			src := gone[nodes[i].Rel]
+			if lang := langOf(nodes[i].Name); lang == "java" || lang == "kt" {
+				facts[i].jvm = parseJVM(lang, nodes[i].Name, src)
+			} else if _, gf := goDecls(nodes[i].Rel, src, false); gf != nil {
 				facts[i].goFacts = &goFacts{pkg: gf.pkg, declares: gf.declares, methods: gf.methods} // what it offers; what it used doesn't matter now
 			}
 			return
@@ -163,6 +170,7 @@ func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][
 		}
 	}
 	linkGo(b, facts, r)
+	r.jvm = linkJVM(b, facts)
 	g := b.build()
 	g.goIfaces, g.goOutside = goDispatch(g, facts, r)
 	g.why = explainer(t, nodes, r, gone)
@@ -269,7 +277,18 @@ func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(
 	}
 	return func(from, to FileID) (string, []string) {
 		fn, tn := nodes[from], nodes[to]
-		if lang := langOf(fn.Name); lang != "go" {
+		lang := langOf(fn.Name)
+		if lang == "java" || lang == "kt" {
+			read := func(n *Node) *jvmFacts {
+				src := gone[n.Rel]
+				if !n.Missing {
+					src, _ = os.ReadFile(t.FSPath(n))
+				}
+				return parseJVM(langOf(n.Name), n.Name, src)
+			}
+			return jvmReason(r.jvm, read(fn), read(tn), tn.Rel), nil
+		}
+		if lang != "go" {
 			mu.Lock()
 			specs, ok := specCache[from]
 			mu.Unlock()
@@ -384,6 +403,13 @@ func parseSource(n *Node, fsPath string, wantSymbols bool, r resolver) fileFacts
 	lang := langOf(n.Name)
 	if lang == "go" {
 		f.symbols, f.goFacts = goDecls(fsPath, src, wantSymbols)
+		return f
+	}
+	if lang == "java" || lang == "kt" {
+		f.jvm = parseJVM(lang, n.Name, src)
+		if wantSymbols {
+			f.symbols, _ = scanDecls(lang, src, true)
+		}
 		return f
 	}
 	var specs []string
@@ -936,8 +962,6 @@ var importPatterns = map[string][]*regexp.Regexp{
 		regexp.MustCompile(`import\s*\(?\s*['"]([^'"]+)['"]`),
 		regexp.MustCompile(`require\(\s*['"]([^'"]+)['"]\s*\)`),
 	},
-	"java": {regexp.MustCompile(`^\s*import\s+(?:static\s+)?([\w.]+)\s*;`)},
-	"kt":   {regexp.MustCompile(`^\s*import\s+([\w.]+)`)},
 }
 
 // scanDecls finds a non-Go file's declarations (with wantSymbols) and the
@@ -953,13 +977,6 @@ func scanDecls(lang string, src []byte, wantSymbols bool) (symbols, imports []st
 				break
 			}
 		}
-		if lang != "js" && lang != "py" && lang != "rs" {
-			for _, re := range importPatterns[lang] {
-				for _, m := range re.FindAllStringSubmatch(line, -1) {
-					imports = append(imports, m[1])
-				}
-			}
-		}
 	}
 	switch lang {
 	case "js":
@@ -968,6 +985,8 @@ func scanDecls(lang string, src []byte, wantSymbols bool) (symbols, imports []st
 		imports = pyImports(src)
 	case "rs":
 		imports = rsSpecs(src)
+	case "java", "kt":
+		imports = parseJVM(lang, "", src).imports
 	}
 	return symbols, imports
 }
@@ -1027,7 +1046,7 @@ func oneLine(s string) string {
 type resolver struct {
 	exists    map[string]bool
 	goModules []goModule
-	javaIndex map[string]string // "com/acme/Foo" -> rel path
+	jvm       jvmIndex // set once every file is parsed
 	js        *jsProject
 	pyRoots   []string                        // folders with a pyproject.toml, setup.py or setup.cfg, and their src/
 	pyExports map[string]map[string][2]string // __init__.py -> name it re-exports -> {module, name there}
@@ -1066,31 +1085,6 @@ func (r resolver) resolve(lang, from, spec string) []string {
 		return r.resolvePython(from, spec)
 	case "rs":
 		return r.resolveRust(from, spec)
-	case "java", "kt":
-		if f, ok := r.javaIndex[strings.ReplaceAll(spec, ".", "/")]; ok {
-			return []string{f}
-		}
 	}
 	return nil
-}
-
-// javaIndex maps package paths like com/acme/Foo to the file declaring
-// them, whatever source root (src/main/java, app/src/...) they live under.
-func javaIndex(paths []*Node) map[string]string {
-	idx := map[string]string{}
-	for _, n := range paths {
-		if l := langOf(n.Name); l != "java" && l != "kt" {
-			continue
-		}
-		p := strings.TrimSuffix(n.Rel, path.Ext(n.Rel))
-		// index every suffix, so com/acme/Foo matches src/main/java/com/acme/Foo
-		for i := 0; i < len(p); i++ {
-			if i == 0 || p[i-1] == '/' {
-				if _, taken := idx[p[i:]]; !taken {
-					idx[p[i:]] = n.Rel
-				}
-			}
-		}
-	}
-	return idx
 }

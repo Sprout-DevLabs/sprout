@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -225,7 +226,7 @@ func (r *gitRepo) changedIn(rev string) (map[string]string, error) {
 const maxGone = 500
 
 // gone are the paths a diff removes, a rename's old path included, with
-// what the Go files among them held. The rest need only their path: what
+// what the Go, Java and Kotlin files among them held. The rest need only their path: what
 // imported them still names it.
 func (r *gitRepo) gone(diffArgs ...string) (map[string][]byte, error) {
 	args := append([]string{"diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=D", "--relative"}, diffArgs...)
@@ -239,7 +240,7 @@ func (r *gitRepo) gone(diffArgs ...string) (map[string][]byte, error) {
 	for i := 0; i+1 < len(f); i += 2 { // ":100644 000000 <blob> 0000… D", then the path
 		cols, p := strings.Fields(f[i]), f[i+1]
 		gone[p] = nil
-		if len(cols) > 2 && langOf(p) == "go" && read < maxGone {
+		if len(cols) > 2 && slices.Contains([]string{"go", "java", "kt"}, langOf(p)) && read < maxGone {
 			read++
 			if src, err := r.run("cat-file", "blob", cols[2]); err == nil && len(src) <= maxSourceSize {
 				gone[p] = []byte(src)
