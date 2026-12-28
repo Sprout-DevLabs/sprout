@@ -24,6 +24,7 @@ type FileID int32
 type GraphFile struct {
 	Rel     string   // slash-separated path relative to the root
 	Test    bool     // a test: its edges are kept, but it never ranks or counts as a user
+	Gone    bool     // deleted: it's here for what still depends on it
 	Symbols []string // top-level declarations with signatures, public API first
 }
 

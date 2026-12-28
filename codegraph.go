@@ -115,14 +115,26 @@ func jsConfigPath(root string) func(string) string {
 // the parsing. With symbols, each file keeps its declarations' signatures,
 // which only --ai prints.
 func buildGraph(root string, t *Tree, tests, symbols bool) *Graph {
+	return buildGraphWith(root, t, tests, symbols, nil)
+}
+
+// buildGraphWith is buildGraph with deleted files in the graph too, so
+// what still depends on them can be found. gone maps their paths to what
+// they held, which only Go needs: it links to what files declare.
+func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][]byte) *Graph {
 	src := graphSources(t, tests)
 	nodes := src.nodes
+	for _, rel := range sortedPaths(gone) {
+		if langOf(rel) != "" && !inDir(rel, graphSkip) && (tests || !isTestRel(rel)) {
+			nodes = append(nodes, &Node{Name: path.Base(rel), Rel: rel, Missing: true})
+		}
+	}
 	defer parseMemory(len(nodes))()
 
 	b := newGraphBuilder(len(nodes))
 	exists := map[string]bool{}
 	for _, n := range nodes {
-		b.add(GraphFile{Rel: n.Rel, Test: isTestRel(n.Rel)})
+		b.add(GraphFile{Rel: n.Rel, Test: isTestRel(n.Rel), Gone: n.Missing})
 		exists[n.Rel] = true
 	}
 	r := resolver{exists: exists, goModules: goModules(t, src.goMods), javaIndex: javaIndex(nodes), pyRoots: src.pyRoots}
@@ -135,6 +147,12 @@ func buildGraph(root string, t *Tree, tests, symbols bool) *Graph {
 	// Parse in parallel: reading and parsing dominate on large repos.
 	facts := make([]fileFacts, len(nodes))
 	inParallel(len(nodes), func(i int) {
+		if nodes[i].Missing {
+			if _, gf := goDecls(nodes[i].Rel, gone[nodes[i].Rel], false); gf != nil {
+				facts[i].goFacts = &goFacts{pkg: gf.pkg, declares: gf.declares, methods: gf.methods} // what it offers; what it used doesn't matter now
+			}
+			return
+		}
 		facts[i] = parseSource(nodes[i], t.FSPath(nodes[i]), symbols && !b.files[i].Test, r)
 	})
 
@@ -147,7 +165,7 @@ func buildGraph(root string, t *Tree, tests, symbols bool) *Graph {
 	linkGo(b, facts, r)
 	g := b.build()
 	g.goIfaces, g.goOutside = goDispatch(g, facts, r)
-	g.why = explainer(t, nodes, r)
+	g.why = explainer(t, nodes, r, gone)
 	return g
 }
 
@@ -226,7 +244,7 @@ func inParallel(n int, f func(i int)) {
 // explainer answers Graph.Why by re-reading the two files: for Go, the
 // names one uses from the other; for the rest, the import that resolved to
 // it. Graph.Files[i] is nodes[i]. It's safe for concurrent use.
-func explainer(t *Tree, nodes []*Node, r resolver) func(from, to FileID) (string, []string) {
+func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(from, to FileID) (string, []string) {
 	// A query asks about many edges into or out of one file: parse each file once.
 	var mu sync.Mutex
 	goCache, specCache := map[FileID]*goFacts{}, map[FileID][]string{}
@@ -237,7 +255,11 @@ func explainer(t *Tree, nodes []*Node, r resolver) func(from, to FileID) (string
 		if ok {
 			return gf
 		}
-		if src, err := os.ReadFile(t.FSPath(nodes[id])); err == nil {
+		src, err := gone[nodes[id].Rel], error(nil)
+		if !nodes[id].Missing {
+			src, err = os.ReadFile(t.FSPath(nodes[id]))
+		}
+		if err == nil {
 			_, gf = goDecls(nodes[id].Name, src, false)
 		}
 		mu.Lock()

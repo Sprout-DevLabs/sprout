@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,7 +23,7 @@ type impactResult struct {
 	Command       string              `json:"command"`
 	Source        string              `json:"source"`
 	Changed       []string            `json:"changed"`
-	Deleted       []string            `json:"deleted,omitempty"`
+	Deleted       []string            `json:"deleted,omitempty"`    // and renamed files' old paths
 	Untracked     []string            `json:"notInGraph,omitempty"` // changed files that aren't source code Sprout reads
 	Affected      []queryHit          `json:"affected"`
 	Tests         []string            `json:"tests"`
@@ -33,7 +34,8 @@ type impactResult struct {
 	Symbol       string            `json:"symbol,omitempty"`
 	TestCommands []testCmd         `json:"testCommands,omitempty"` // Python, JS/TS and Rust tests, by project
 
-	base string // with nothing uncommitted: the branch to suggest --diff against
+	gone []string // the deleted files in the graph
+	base string   // with nothing uncommitted: the branch to suggest --diff against
 }
 
 // testCmd runs some of a change's tests: argv, run from Dir (relative to
@@ -91,10 +93,14 @@ func runImpact(args []string, root string, stdout, stderr io.Writer) int {
 	// The changed paths, relative to root.
 	res := impactResult{SchemaVersion: 1, Command: "impact", Source: "files"}
 	var changed, deleted []string
+	var gone map[string][]byte
 	if len(files) > 0 {
 		changed, err = namedChanges(root, files)
 	} else {
 		res.Source, changed, deleted, err = gitChanges(root, *staged, *diff, *commit)
+		if err == nil {
+			gone, deleted = goneFiles(root, *staged, *diff, *commit, deleted)
+		}
 	}
 	if err != nil {
 		if len(files) == 0 && strings.Contains(err.Error(), "not inside a git repository") {
@@ -103,7 +109,12 @@ func runImpact(args []string, root string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sprout:", err)
 		return 1
 	}
-	g, err := projectGraph(root, false)
+	var g *Graph
+	if len(gone) > 0 {
+		g, err = graphWithGone(root, gone)
+	} else {
+		g, err = projectGraph(root, false)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "sprout:", err)
 		return 1
@@ -245,6 +256,47 @@ func gitChanges(root string, staged bool, diff, commit string) (source string, c
 	return source, changed, deleted, nil
 }
 
+// goneFiles are the source files a change deleted or renamed, with what git
+// says they held, and deleted with renames' old paths added. A path that's
+// back on disk isn't gone.
+func goneFiles(root string, staged bool, diff, commit string, deleted []string) (map[string][]byte, []string) {
+	repo, err := openRepo(root)
+	if err != nil {
+		return nil, deleted
+	}
+	args := []string{"HEAD"}
+	switch {
+	case staged:
+		args = []string{"--cached"}
+	case diff != "":
+		args = []string{"--end-of-options", diff}
+	case commit != "":
+		rev, err := commitDiff(repo, commit)
+		if err != nil {
+			return nil, deleted
+		}
+		args = []string{"--end-of-options", rev}
+	}
+	removed, err := repo.gone(args...)
+	if err != nil {
+		return nil, deleted // no commit yet, so nothing to have deleted
+	}
+	all, gone := map[string]bool{}, map[string][]byte{}
+	for _, rel := range deleted {
+		all[rel] = true
+	}
+	for rel, src := range removed {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err == nil {
+			continue
+		}
+		all[rel] = true
+		if langOf(rel) != "" {
+			gone[rel] = src
+		}
+	}
+	return gone, sortedKeys(all)
+}
+
 // commitDiff is what to diff for one commit's changes: against its parents,
 // or for a first commit, against nothing. A shallow clone that lacks the
 // parent is an error, not "nothing changed": CI checkouts are shallow.
@@ -278,6 +330,12 @@ func traceImpact(g *Graph, res *impactResult, root string, changed, deleted []st
 			res.Untracked = append(res.Untracked, rel)
 		}
 	}
+	for _, rel := range deleted {
+		if id, ok := g.ID(rel); ok && g.Files[id].Gone {
+			ids = append(ids, id)
+			res.gone = append(res.gone, rel)
+		}
+	}
 	if res.Symbol != "" && strings.HasSuffix(res.Changed[0], ".go") {
 		res.Affected = symbolImpact(root, g, ids[0], res.Symbol, depth)
 	} else if res.Symbol != "" {
@@ -289,7 +347,7 @@ func traceImpact(g *Graph, res *impactResult, root string, changed, deleted []st
 	// Tests: the changed tests themselves, and every test that reaches a change.
 	tests := map[string]bool{}
 	for _, id := range ids {
-		if runnableTest(g.Files[id]) {
+		if runnableTest(g.Files[id]) && !g.Files[id].Gone {
 			tests[g.Files[id].Rel] = true
 		}
 	}
@@ -303,6 +361,11 @@ func traceImpact(g *Graph, res *impactResult, root string, changed, deleted []st
 	full := res.Affected
 	if depth >= 0 {
 		full = nil // cut short: importers can't be told safe to narrow
+	}
+	if slices.ContainsFunc(res.gone, func(rel string) bool { return strings.HasSuffix(rel, ".go") }) {
+		// What a deleted file declared isn't there to follow: test whole packages.
+		res.TestCommands = testCommands(root, res.Tests)
+		return
 	}
 	res.GoRun, res.goWhole = goTestRun(root, g, res.Changed, res.Symbol, full)
 	res.TestCommands = testCommands(root, res.Tests)
@@ -505,6 +568,16 @@ func testRunner(root, dir, lang string) []string {
 	return nil
 }
 
+// graphWithGone is projectGraph with deleted files in the graph. It isn't
+// kept: the next question is about other files.
+func graphWithGone(root string, gone map[string][]byte) (*Graph, error) {
+	tree, err := BuildTree(root, Options{MaxDepth: -1, ShowHidden: true, Stat: true})
+	if err != nil {
+		return nil, err
+	}
+	return buildGraphWith(root, tree, true, false, gone), nil
+}
+
 // projectGraph builds the dependency graph of root, tests included; with
 // symbols, each file keeps its declarations' signatures. The last graph of
 // each kind is kept, and reused while no file under root was added,
@@ -560,6 +633,15 @@ func goTestPackages(tests []string) []string {
 	return sortedKeys(pkgs)
 }
 
+func sortedPaths(m map[string][]byte) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func sortedKeys(m map[string]bool) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -570,7 +652,8 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 func printImpact(w io.Writer, g *Graph, res impactResult, all bool) {
-	if len(res.Changed) == 0 {
+	n := len(res.Changed) + len(res.gone)
+	if n == 0 {
 		switch {
 		case len(res.Untracked)+len(res.Deleted) > 0:
 			fmt.Fprintf(w, "No source files Sprout reads changed (%s): nothing to trace\n", res.Source)
@@ -598,20 +681,29 @@ func printImpact(w io.Writer, g *Graph, res impactResult, all bool) {
 	if res.Symbol != "" {
 		fmt.Fprintf(w, "Impact of %s\n\n", printable(res.Symbol))
 	} else if res.Source == "files" {
-		fmt.Fprintf(w, "Impact of %s\n\n", plural(len(res.Changed), "file"))
+		fmt.Fprintf(w, "Impact of %s\n\n", plural(n, "file"))
 	} else {
-		fmt.Fprintf(w, "Impact of %s (%s)\n\n", plural(len(res.Changed), "changed file"), res.Source)
+		fmt.Fprintf(w, "Impact of %s (%s)\n\n", plural(n, "changed file"), res.Source)
 	}
 	for _, c := range res.Changed {
 		fmt.Fprintf(w, "  %s\n", printable(c))
+	}
+	for _, c := range res.gone {
+		fmt.Fprintf(w, "  %s (deleted or renamed)\n", printable(c))
 	}
 	printAffected(w, g, code, direct, all)
 	printImpactTests(w, res, all)
 	if len(res.Untracked) > 0 {
 		fmt.Fprintf(w, "\nNot traced (not source code Sprout reads): %s\n", printable(strings.Join(capList(res.Untracked, 6), ", ")))
 	}
-	if len(res.Deleted) > 0 {
-		fmt.Fprintf(w, "Deleted: %s (what imported them can't be traced from the files left)\n", printable(strings.Join(capList(res.Deleted, 6), ", ")))
+	var deleted []string
+	for _, d := range res.Deleted {
+		if !slices.Contains(res.gone, d) {
+			deleted = append(deleted, d)
+		}
+	}
+	if len(deleted) > 0 {
+		fmt.Fprintf(w, "Deleted, not traced: %s\n", printable(strings.Join(capList(deleted, 6), ", ")))
 	}
 }
 
