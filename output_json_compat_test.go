@@ -155,7 +155,7 @@ func TestStreamingJSONMatchesLegacy(t *testing.T) {
 		if !reflect.DeepEqual(decode(t, got.Bytes()), decode(t, want)) {
 			t.Errorf("pretty=%v: decoded values differ\n got: %s\nwant: %s", pretty, got.Bytes(), want)
 		}
-		if !bytes.Equal(got.Bytes(), want) {
+		if !sameJSON(got.Bytes(), want) {
 			t.Errorf("pretty=%v: bytes differ\n got: %s\nwant: %s", pretty, got.Bytes(), want)
 		}
 	}
@@ -230,7 +230,7 @@ func TestAppendJSONStringMatchesEncodingJSON(t *testing.T) {
 func checkString(t *testing.T, s string) {
 	t.Helper()
 	want, _ := json.Marshal(s)
-	if got := appendJSONString(nil, s); !bytes.Equal(got, want) {
+	if got := appendJSONString(nil, s); !sameJSON(got, want) {
 		t.Errorf("appendJSONString(%q) = %s, want %s", s, got, want)
 	}
 }
@@ -241,7 +241,7 @@ func FuzzAppendJSONString(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		want, _ := json.Marshal(s)
-		if got := appendJSONString(nil, s); !bytes.Equal(got, want) {
+		if got := appendJSONString(nil, s); !sameJSON(got, want) {
 			t.Fatalf("appendJSONString(%q) = %s, want %s", s, got, want)
 		}
 	})
@@ -254,7 +254,14 @@ func TestNodeMarshalJSONStillWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	want, _ := json.Marshal(legacyNode{tree.Root})
-	if !bytes.Equal(got, want) {
+	if !sameJSON(got, want) {
 		t.Errorf("json.Marshal(node) changed:\n got: %s\nwant: %s", got, want)
 	}
+}
+
+// sameJSON compares JSON byte for byte, but for invalid UTF-8: Go 1.27
+// writes its replacement character as is, earlier ones as \ufffd.
+func sameJSON(a, b []byte) bool {
+	plain := func(s []byte) []byte { return bytes.ReplaceAll(s, []byte(`\ufffd`), []byte("\uFFFD")) }
+	return bytes.Equal(plain(a), plain(b))
 }
