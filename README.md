@@ -166,8 +166,9 @@ named `tour`, write `sprout ./tour`.
 
 `sprout impact` traces a change through the graph: every file that depends on
 it, directly or through others, and every test that reaches it, with a command
-to run them: `go test` for Go, `pytest` for Python, `vitest`, `jest`, `ava`
-or `mocha` for TypeScript and JavaScript when the project uses one, and
+to run them: `go test` for Go, `pytest` for Python, `vitest`, `jest`, `ava`,
+`mocha` or the runner built into node, tsx or bun for TypeScript and
+JavaScript when the project uses one, and
 `cargo test` for Rust. With no
 arguments it uses your uncommitted changes;
 `--staged`, `--diff main...HEAD` and `--commit HEAD` take them from git, or name
@@ -326,7 +327,8 @@ resolved from their imports: tsconfig `paths`, workspace packages and the
 aliases SvelteKit, Nuxt and Vite projects use for TypeScript, Vue, Svelte and Astro, real source roots for Python, crates, `use` trees and workspace
 crates for Rust, and, for Java and Kotlin, the names a file uses from its own
 package too, which need no import. `tools/accuracy` checks this against each language's own
-tooling. Files that could hold links Sprout doesn't see (`.mdx`, source over 512 KB, Go with syntax errors) are named under the result. To map a folder named `deps` or `dependents`, write `./deps`.
+tooling. A JavaScript or Python test that passes a source file's path to a
+call, as in `readFileSync("src/a.ts")`, counts as using it. Files that could hold links Sprout doesn't see (`.mdx`, source over 512 KB, Go with syntax errors) are named under the result. To map a folder named `deps` or `dependents`, write `./deps`.
 
 ## `--ai`: context for LLMs
 

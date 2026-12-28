@@ -209,15 +209,44 @@ func fileList(files []*Node, max int) string {
 	if max == 0 {
 		return "(" + plural(len(files), "file") + ")"
 	}
+	// Names of images, fonts and recordings tell a reader little and cost as
+	// much as code's: more than a few are only counted.
+	media, kinds := map[string]int{}, []string{}
+	var named []*Node
+	for _, f := range files {
+		if ext := strings.ToLower(path.Ext(f.Name)); mediaExts[ext] {
+			if media[ext]++; media[ext] == 1 {
+				kinds = append(kinds, ext)
+			}
+		}
+	}
+	for _, f := range files {
+		if media[strings.ToLower(path.Ext(f.Name))] <= maxMedia {
+			named = append(named, f)
+		}
+	}
 	var names []string
-	for i, f := range files {
+	for i, f := range named {
 		if i == max {
-			names = append(names, fmt.Sprintf("+%d more", len(files)-max))
+			names = append(names, fmt.Sprintf("+%d more", len(named)-max))
 			break
 		}
 		names = append(names, f.Name)
 	}
+	for _, ext := range kinds {
+		if media[ext] > maxMedia {
+			names = append(names, fmt.Sprintf("(%d %s)", media[ext], ext))
+		}
+	}
 	return strings.Join(names, " ")
+}
+
+const maxMedia = 3 // files of one media type in a folder to name
+
+var mediaExts = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true, ".svg": true, ".ico": true, ".bmp": true,
+	".mp3": true, ".wav": true, ".ogg": true, ".m4a": true, ".mp4": true, ".webm": true, ".mov": true,
+	".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".glb": true, ".pdf": true,
 }
 
 // summaries describes every directory for its collapsed form, e.g.

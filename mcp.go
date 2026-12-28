@@ -192,7 +192,7 @@ var graphTools = []mcpTool{
 		Name: "impact",
 		Description: "What a change could break: every file depending on the changed ones, directly or through " +
 			"others, and the tests to run, with the command to run them (go test narrowed with -run, pytest, " +
-			"vitest or jest, cargo test --test), and files history says usually change with these but didn't, even ones " +
+			"vitest, jest or node --test, cargo test --test), and files history says usually change with these but didn't, even ones " +
 			"no import links, like a schema or a stylesheet. The change is the given files, or from git: uncommitted changes (default), " +
 			"staged, a revision range, or one commit. For one function, class, type or variable, give one file " +
 			"and symbol. Use after editing, before running tests or opening a pull request.",
@@ -402,7 +402,9 @@ func runningSprout() string {
 
 // mcpWords rewrites the CLI's flag names in output for agents, whose tools
 // take arguments: "raise --budget" means the budget argument over MCP.
-var mcpWords = strings.NewReplacer("--budget", "budget", "--all", "all")
+var mcpWords = strings.NewReplacer("--budget", "budget", "--all", "all",
+	"sprout impact --diff ", "impact with rev ", "sprout impact --commit ", "impact with commit ", "--commit HEAD", "impact with commit HEAD",
+	"try sprout tour", "call project_map")
 
 // printMCPConfig prints a client's setup for this sprout: args are the
 // client and, for clients that don't know the project, its folder.
@@ -890,7 +892,7 @@ func graphToolError(msg, root string) error {
 	if strings.Contains(msg, "isn't in the dependency graph") {
 		msg += fmt.Sprintf(" (the project folder being served is %s; for another project, pass root)", root)
 	}
-	return fmt.Errorf("%s", msg)
+	return fmt.Errorf("%s", mcpWords.Replace(msg))
 }
 
 func resolveRoot(root string) (string, error) {

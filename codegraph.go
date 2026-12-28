@@ -319,7 +319,16 @@ func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(
 				specCache[from] = specs
 				mu.Unlock()
 			}
-			return importReason(r, lang, fn.Rel, tn.Rel, specs), nil
+			if reason := importReason(r, lang, fn.Rel, tn.Rel, specs); reason != "" || !isTestRel(fn.Rel) {
+				return reason, nil
+			}
+			src, _ := os.ReadFile(t.FSPath(fn))
+			for _, p := range namedPaths(lang, src) {
+				if r.namedFile(fn.Rel, p) == tn.Rel {
+					return "names " + p, nil
+				}
+			}
+			return "", nil
 		}
 		ff, tf := parseGo(from), parseGo(to)
 		if ff == nil || tf == nil {
@@ -441,7 +450,48 @@ func parseSource(n *Node, fsPath string, wantSymbols bool, r resolver) fileFacts
 			}
 		}
 	}
+	if isTestRel(n.Rel) {
+		for _, p := range namedPaths(lang, src) {
+			if target := r.namedFile(n.Rel, p); target != "" && target != n.Rel {
+				f.targets = append(f.targets, target)
+			}
+		}
+	}
 	return f
+}
+
+// sourcePath is a call whose first argument is a path to a JavaScript,
+// TypeScript or Python file, with a folder in it. Paths elsewhere, as in
+// files: ["src/index.ts"], are as often a test's sample data.
+var sourcePath = regexp.MustCompile(`\w\(\s*["']([\w@.-]+(?:/[\w@.\[\]()+-]+)+\.(?:[cm]?[jt]sx?|vue|svelte|astro|py))["']`)
+
+// namedPaths are the source files a JavaScript or Python test names in a
+// string, to read, compile or run rather than import.
+func namedPaths(lang string, src []byte) []string {
+	if lang != "js" && lang != "py" {
+		return nil
+	}
+	if lang == "js" {
+		src = stripJSComments(src)
+	}
+	var paths []string
+	for _, m := range sourcePath.FindAllSubmatch(src, -1) {
+		paths = append(paths, string(m[1]))
+	}
+	return paths
+}
+
+// namedFile is the file p names in a test: from the test's folder, or from
+// the folder tests are run in, one above it. "" when there's none.
+func (r resolver) namedFile(from, p string) string {
+	for dir := path.Dir(from); ; dir = path.Dir(dir) {
+		if f := path.Join(dir, p); r.exists[f] {
+			return f
+		}
+		if dir == "." || strings.HasPrefix(p, ".") {
+			return ""
+		}
+	}
 }
 
 // readSource reads a file to parse, unless it's too large or binary.

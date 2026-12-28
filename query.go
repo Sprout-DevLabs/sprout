@@ -227,7 +227,11 @@ func printHits(w io.Writer, g *Graph, cmd, rel string, hits []queryHit) {
 	case cmd == "deps":
 		fmt.Fprintf(w, "%s depends on %s\n\n", rel, n)
 	default:
-		fmt.Fprintf(w, "%s depend on %s\n\n", n, rel)
+		verb := "depend"
+		if len(hits) == 1 {
+			verb = "depends"
+		}
+		fmt.Fprintf(w, "%s %s on %s\n\n", n, verb, rel)
 	}
 	for _, h := range hits {
 		var why []string
