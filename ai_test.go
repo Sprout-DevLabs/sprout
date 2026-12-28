@@ -46,6 +46,19 @@ func TestAIMapHeader(t *testing.T) {
 	}
 }
 
+// Folders of pictures are counted, not listed; a few are still named.
+func TestAIMapMedia(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 9; i++ {
+		write(t, dir, fmt.Sprintf("img/p%d.webp", i), "")
+	}
+	write(t, dir, "img/logo.svg", "")
+	write(t, dir, "img/index.ts", "")
+	if out, _, _ := runCLI(t, dir, "--ai"); !strings.Contains(out, "\nimg/ index.ts logo.svg (9 .webp)\n") {
+		t.Errorf("map:\n%s", out)
+	}
+}
+
 func TestAIMapBudget(t *testing.T) {
 	dir := setupBigProject(t)
 	full, _, _ := runCLI(t, dir, "--ai", "--budget", "100000")
