@@ -92,7 +92,7 @@ func (g *Graph) Why(from, to FileID) string {
 }
 
 // UsedNames are the names from declares that from uses, where the analyzer
-// knows them exactly (Go); nil otherwise.
+// knows them exactly (Go, TypeScript and JavaScript); nil otherwise.
 func (g *Graph) UsedNames(from, to FileID) []string {
 	if g.why == nil {
 		return nil

@@ -109,6 +109,35 @@ func TestFrameworkAliases(t *testing.T) {
 	wantDeps(t, g, "nuxt/pages/index.vue", "nuxt/utils/a.ts")
 }
 
+func TestJSNamesUsed(t *testing.T) {
+	for src, want := range map[string][]string{
+		`import { a, type B, c as d } from "./x"`:                                {"B", "a", "c"},
+		"import {\n  a, // import { gone } from './x'\n  b,\n} from './x'":       {"a", "b"},
+		`import type { A } from "./x"; import { b } from './x'`:                  {"A", "b"},
+		`import D, { a } from "./x"`:                                             {"a", "default"},
+		`import type D from "./x"`:                                               {"default"},
+		`import type from "./x"`:                                                 {"default"},
+		"export const one = 1\nimport { a } from './x'\nimport { b } from './y'": {"a"},
+		`export { a as b, default as c } from "./x"`:                             {"a", "default"},
+		"import * as u from './x'\nu.make(); <u.Button />; other.u.no; u?.maybe": {"Button", "make", "maybe"},
+		"import * as u from './x'\nu.make(); pass(u)":                            nil,
+		"import * as \xbd from './x'":                                            nil,
+		`export * from "./x"`:                                                    nil,
+		`export * as u from "./x"`:                                               nil,
+		`import "./x"`:                                                           {},
+		`const { a, b: c, d = 1 } = require("./x")`:                              {"a", "b", "d"},
+		`const { a, ...rest } = require("./x")`:                                  nil,
+		"const u = require('./x')\nu.make()":                                     {"make"},
+		`const a = require("./x").a`:                                             {"a"},
+		`const { a } = await import("./x")`:                                      {"a"},
+		`load(() => import("./x"))`:                                              nil,
+	} {
+		if got := jsNamesUsed([]byte(src), []byte(src), []string{"./x"}); !slices.Equal(got, want) || (got == nil) != (want == nil) {
+			t.Errorf("%s\n  got %#v, want %#v", src, got, want)
+		}
+	}
+}
+
 func TestTSConfigPaths(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		// Comments and trailing commas are allowed in tsconfig files.
