@@ -1,5 +1,5 @@
-"""Summarize results.jsonl as Markdown tables: per arm, then per arm and
-question. Runs are rescored against the current tasks.json, so refining the
+"""Summarize results.jsonl as Markdown tables, for each label (the Sprout
+version): per arm, then per arm and question. Runs are rescored against the current tasks.json, so refining the
 ground truth rescores old answers.
 
     python3 tools/agent-eval/summarize.py [results.jsonl]
@@ -47,10 +47,12 @@ def main():
             r["recall"] = len(got & want) / len(want) if want else 1.0
             r["precision"] = len(got & want) / len(got) if got else 0.0
             r["exact"] = got == want
-    print("## By arm\n")
-    print(table(rows, lambda r: (r["arm"],)))
-    print("\n## By arm and question\n")
-    print(table(rows, lambda r: (r["arm"], r["kind"])))
+    for label in dict.fromkeys(r["label"] for r in rows):
+        mine = [r for r in rows if r["label"] == label]
+        print(f"## {label}: by arm\n")
+        print(table(mine, lambda r: (r["arm"],)))
+        print(f"\n## {label}: by arm and question\n")
+        print(table(mine, lambda r: (r["arm"], r["kind"])) + "\n")
 
 
 if __name__ == "__main__":

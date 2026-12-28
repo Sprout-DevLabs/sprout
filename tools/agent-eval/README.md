@@ -13,7 +13,7 @@ python3 tools/agent-eval/summarize.py    # tables
 ```
 
 Needs Go, Node, Python 3.11+ and a signed-in Claude Code (`claude`). Runs use
-that account; a full pass of 14 questions in three arms costs about $2.
+that account; a full pass of 14 questions in three arms costs about $1.60.
 
 ## The questions
 
@@ -42,7 +42,38 @@ which tools were called, tokens, turns, time and cost.
 
 ## Results
 
-Sprout 0.3.0, Claude Sonnet, one run per question and arm (`results.jsonl`):
+Sprout 0.8.0, December 2026, Claude Sonnet, three runs per question and arm
+(`results.jsonl`):
+
+| Arm | Recall | Precision | All files right | Used Sprout | Input tokens (median) | Time (median) | Cost |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| baseline | 100% | 93% | 33/42 | 0/42 | 54,338 | 8 s | $1.93 |
+| sprout | 100% | 93% | 33/42 | 37/42 | 77,996 | 8 s | $1.49 |
+| sprout-hint | 100% | 93% | 33/42 | 42/42 | 72,598 | 8 s | $1.39 |
+
+- **Sprout made no difference to the answers.** Every arm listed the same
+  files on every question. The agent finds them all with grep, so these
+  questions can't show whether Sprout helps on harder ones.
+- **It cost about a quarter less with Sprout**, and was cheaper on 10 of the
+  14 questions (95% interval for the saving, over questions: $0.003 to $0.019
+  a run). Most of that is ripgrep's test questions, at about half the price.
+  It reads more tokens, not fewer, and takes as long.
+- **Agents now choose Sprout unprompted**: 37 of 42 runs, up from 7 of 14 with
+  0.3.0.
+- The nine answers counted wrong in each arm are the same three questions, and
+  can be defended: the extra files use what `FILE` declares through a
+  re-export, which the ground truth doesn't follow.
+
+Claude Code also lets the agent run read-only shell commands, which the
+baseline used for some of its searches.
+
+Fourteen questions on three small repositories is a pilot, not a benchmark.
+Bigger repositories and questions where text search is hard (Go packages
+imported by path, re-exports, aliases) are the next step.
+
+### Sprout 0.3.0
+
+One run per question and arm:
 
 | Arm | Recall | Precision | All files right | Used Sprout | Time (median) | Cost |
 |---|---:|---:|---:|---:|---:|---:|
@@ -50,26 +81,6 @@ Sprout 0.3.0, Claude Sonnet, one run per question and arm (`results.jsonl`):
 | sprout | 100% | 98% | 13/14 | 7/14 | 9 s | $0.58 |
 | sprout-hint | 100% | 95% | 12/14 | 13/14 | 9 s | $0.62 |
 
-On test questions, the unhinted agent used Sprout every time (6/6); on
-importer questions, where one grep finds the answer, once (1/8).
-
-What this does and doesn't show:
-
-- **Agents use Sprout when it's the better tool, if the server says what it's
-  for.** In the first pilot, before the server sent instructions (#42), the
-  same unhinted setup never called a Sprout tool (0/14), even where grep
-  missed tests reached through other files: on those questions grep alone
-  found 83% of the answer, and Sprout 100%.
-- **On these questions, a capable agent with grep gets there too.** Every arm
-  found every file here. The differences are in precision, time (about a
-  quarter faster with Sprout) and cost (about a fifth cheaper), from one run
-  each, so they could be noise. Repeat with `--runs 3` or more before
-  quoting them.
-- **The pilot found two Sprout bugs that are now fixed**: agents copied
-  `conftest.py` and test helpers from `impact` into lists of tests (#43), and
-  never discovered the graph tools on their own (#42).
-
-Fourteen small questions on three repositories is a pilot, not a benchmark.
-Bigger repositories, questions where text search is genuinely hard (Go
-packages imported by path, re-exports, aliases), and more runs per question
-are the next steps.
+In the first pilot, before the server sent instructions (#42), the unhinted
+agent never called a Sprout tool (0/14). The pilot also found that agents
+copied `conftest.py` and test helpers from `impact` into lists of tests (#43).
