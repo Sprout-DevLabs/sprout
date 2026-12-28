@@ -12,7 +12,8 @@ import (
 // gitRepo runs git scoped to the directory sprout was pointed at.
 type gitRepo struct {
 	dir    string
-	prefix string // root's path inside the repo, e.g. "cmd/api/"; "" at the top
+	prefix string   // root's path inside the repo, e.g. "cmd/api/"; "" at the top
+	noExec []string // git options turning off programs the repository's config names
 }
 
 func openRepo(dir string) (*gitRepo, error) {
@@ -22,7 +23,31 @@ func openRepo(dir string) (*gitRepo, error) {
 		return nil, fmt.Errorf("%s is not inside a git repository", dir)
 	}
 	r.prefix = strings.TrimSpace(prefix)
-	return r, nil
+	return r, r.disableFilters()
+}
+
+// disableFilters turns off the filter drivers the repository's own config
+// defines, which git status runs on files that look changed: the repository
+// may be untrusted. The user's, like git-lfs in ~/.gitconfig, still run.
+func (r *gitRepo) disableFilters() error {
+	out, err := r.run("config", "--show-scope", "--name-only", "-z", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
+	if err != nil {
+		return nil // there are none
+	}
+	f := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(f); i += 2 { // scope, then name
+		if scope, name := f[i], f[i+1]; scope == "local" || scope == "worktree" {
+			if strings.Contains(name, "=") { // -c would read it as another name
+				return fmt.Errorf("%s: its git config defines a filter Sprout can't turn off, %q", r.dir, name)
+			}
+			value := ""
+			if strings.HasSuffix(name, ".required") {
+				value = "false"
+			}
+			r.noExec = append(r.noExec, "-c", name+"="+value)
+		}
+	}
+	return nil
 }
 
 // defaultBranch is what a branch is usually compared with: the remote's
@@ -43,8 +68,10 @@ func (r *gitRepo) defaultBranch() string {
 }
 
 func (r *gitRepo) run(args ...string) (string, error) {
-	// Never run a repository's fsmonitor hook: the repository may be untrusted.
-	out, err := exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-C", r.dir}, args...)...).Output()
+	// Never run a program a repository's config names, as its fsmonitor hook
+	// or to check signatures in git log: the repository may be untrusted.
+	opts := append([]string{"-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}, r.noExec...)
+	out, err := exec.Command("git", append(append(opts, "-C", r.dir), args...)...).Output()
 	if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
 		return "", fmt.Errorf("git %s: %s", args[0], strings.TrimSpace(string(ee.Stderr)))
 	}
@@ -66,8 +93,9 @@ func (r *gitRepo) branch() string {
 
 // status returns a one-letter code per changed path under root:
 // M modified, A added, D deleted, R renamed, ? untracked, U conflicted.
+// It doesn't look inside submodules: they have configs of their own.
 func (r *gitRepo) status() (map[string]string, error) {
-	out, err := r.run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
+	out, err := r.run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--", ".")
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func tourFixture(t *testing.T) string {
@@ -354,6 +355,82 @@ func TestTourDoesNotRunFSMonitor(t *testing.T) {
 	git(t, dir, "ls-files")
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "ran" {
 		t.Fatalf("fsmonitor fixture did not run in the control: %q, %v", data, err)
+	}
+}
+
+// A repository's config can name the program git log checks signatures with.
+func TestHistoryDoesNotRunSignatureProgram(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX script")
+	}
+	dir := impactRepo(t)
+	marker := filepath.Join(t.TempDir(), "executed")
+	t.Setenv("SPROUT_TEST_MONITOR", marker)
+	write(t, dir, "gpg.sh", "#!/bin/sh\nprintf ran > \"$SPROUT_TEST_MONITOR\"\n")
+	if err := os.Chmod(filepath.Join(dir, "gpg.sh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A commit that claims a signature, so there's one to check.
+	raw := strings.Replace(git(t, dir, "cat-file", "commit", "HEAD"), "\n\n", "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n", 1)
+	write(t, dir, "commit.txt", raw)
+	git(t, dir, "reset", "-q", "--soft", strings.TrimSpace(git(t, dir, "hash-object", "-t", "commit", "-w", "commit.txt")))
+	git(t, dir, "config", "log.showSignature", "true")
+	git(t, dir, "config", "gpg.program", filepath.Join(dir, "gpg.sh"))
+	chdir(t, dir)
+	runCLI(t, "impact", "a/a.go")
+	runCLI(t, "context", "a/a.go")
+	runCLI(t, "--churn", "--no-config")
+	runCLI(t, "--ai", "--no-config")
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("reading history executed the repository's gpg.program: %v", err)
+	}
+	git(t, dir, "log", "-1") // the control: git alone does run it
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "ran" {
+		t.Fatalf("the gpg.program fixture did not run in the control: %q, %v", data, err)
+	}
+}
+
+// Nor the filters git status runs on changed files, while the user's own do.
+func TestStatusDoesNotRunRepositoryFilters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX script")
+	}
+	dir := impactRepo(t)
+	marker := filepath.Join(t.TempDir(), "executed")
+	t.Setenv("SPROUT_TEST_MONITOR", marker)
+	write(t, dir, ".gitattributes", "*.go filter=x.y\n")
+	run := "printf ran > \"$SPROUT_TEST_MONITOR\"; cat"
+	git(t, dir, "config", "filter.x.y.clean", run)
+	git(t, dir, "config", "filter.x.y.required", "true")
+	chdir(t, dir)
+	sprout := func() string {
+		// Same size, another time: git has to read the file to compare it.
+		if err := os.Chtimes(filepath.Join(dir, "a/a.go"), time.Now(), time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		out, _, _ := runCLI(t, "impact")
+		runCLI(t, "--git", "--no-config")
+		return out
+	}
+	out := sprout()
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("status executed the repository's filter: %v", err)
+	}
+	if strings.Contains(out, "a/a.go") {
+		t.Errorf("a file only touched isn't changed:\n%s", out)
+	}
+	// The control: the same filter in the user's config runs.
+	git(t, dir, "config", "--remove-section", "filter.x.y")
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	git(t, dir, "config", "--file", global, "filter.x.y.clean", run)
+	sprout()
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "ran" {
+		t.Fatalf("the filter fixture did not run in the control: %q, %v", data, err)
+	}
+	git(t, dir, "config", "filter.a=b.clean", run)
+	if _, errOut, code := runCLI(t, "impact"); code != 1 || !strings.Contains(errOut, "can't turn off") {
+		t.Errorf("a filter that can't be turned off: exit %d %s", code, errOut)
 	}
 }
 
