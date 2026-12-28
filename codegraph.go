@@ -27,8 +27,8 @@ import (
 // forms without a parser dependency.
 //
 // JS and TS imports skip comments and span lines, and resolve through
-// tsconfig paths and workspace packages; Vue, Svelte and Astro files are
-// read as the scripts inside them (jsresolve.go).
+// tsconfig paths and workspace packages; Vue, Svelte, Astro and MDX files
+// are read as the scripts inside them (jsresolve.go).
 
 const maxSourceSize = 512 << 10
 
@@ -193,7 +193,7 @@ type sources struct {
 }
 
 func graphSources(t *Tree, tests bool) sources {
-	s := sources{blind: blindSpots{unread: map[string]int{}}}
+	var s sources
 	walk(t.Root, func(n *Node) {
 		if n.IsDir || n.Missing {
 			return
@@ -207,10 +207,6 @@ func graphSources(t *Tree, tests bool) sources {
 			s.cargos = append(s.cargos, n.Rel)
 		case "pyproject.toml", "setup.py", "setup.cfg":
 			s.pyRoots = append(s.pyRoots, path.Dir(n.Rel), path.Join(path.Dir(n.Rel), "src"))
-		}
-		if ext := strings.ToLower(path.Ext(n.Name)); ext == ".mdx" && !inDir(n.Rel, graphSkip) {
-			s.blind.unread[ext]++ // it can import components
-			return
 		}
 		isMod, lang := n.Name == "go.mod", langOf(n.Name) // cheap checks first: this visits every file
 		if (!isMod && lang == "") || inDir(n.Rel, graphSkip) {
@@ -507,7 +503,7 @@ func langOf(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".go":
 		return "go"
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".astro":
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".astro", ".mdx":
 		return "js"
 	case ".py":
 		return "py"

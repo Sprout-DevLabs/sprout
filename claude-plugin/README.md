@@ -1,6 +1,6 @@
 # Sprout for Claude Code
 
-Sprout maps your codebase for Claude: how files depend on each other, resolved the way each language does (Go, TypeScript/JavaScript, Vue, Svelte, Astro, Python, Rust, Java, Kotlin), what a change could break, and which tests to run. One call answers what would take Claude many greps, and it finds what text search misses, such as tests that reach a file through other files.
+Sprout maps your codebase for Claude: how files depend on each other, resolved the way each language does (Go, TypeScript/JavaScript, Vue, Svelte, Astro, MDX, Python, Rust, Java, Kotlin), what a change could break, and which tests to run. One call answers what would take Claude many greps, and it finds what text search misses, such as tests that reach a file through other files.
 
 ## What's in the plugin
 
