@@ -27,7 +27,7 @@ import (
 // evaluation (tools/agent-eval) never used the graph tools, even where grep
 // missed most of the answer.
 const mcpInstructions = "Sprout maps this codebase: its structure and how files depend on each other, " +
-	"resolved the way each language does (Go, TypeScript/JavaScript, Python, Rust, Java, Kotlin). " +
+	"resolved the way each language does (Go, TypeScript/JavaScript, Vue, Svelte, Astro, Python, Rust, Java, Kotlin). " +
 	"Use it instead of grep for questions about relationships between files: dependents and deps for what " +
 	"imports a file and what it imports; impact for what a change could break and which tests cover it, " +
 	"including tests that reach a file through other files, which text search misses; context before " +

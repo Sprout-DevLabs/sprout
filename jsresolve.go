@@ -119,6 +119,90 @@ func blankUntil(out []byte, i int, end func(int) bool) int {
 	return i
 }
 
+// componentScript is the JavaScript or TypeScript in a Vue, Svelte or Astro
+// file: its <script> blocks and Astro's frontmatter, with every other byte
+// blanked so markup and HTML comments aren't read as code. A script's src is
+// added as an import. Other files are returned as they are.
+// ponytail: an import() in markup, like Svelte's {#await import("./x")}, is lost.
+func componentScript(name string, src []byte) []byte {
+	ext := strings.ToLower(path.Ext(name))
+	if ext != ".vue" && ext != ".svelte" && ext != ".astro" {
+		return src
+	}
+	out := make([]byte, len(src))
+	for i, c := range src {
+		if out[i] = ' '; c == '\n' {
+			out[i] = c
+		}
+	}
+	i := 0
+	if m := astroFrontmatter.FindSubmatchIndex(src); m != nil && ext == ".astro" {
+		copy(out[m[2]:m[3]], src[m[2]:m[3]])
+		i = m[1]
+	}
+	for i < len(src) {
+		m := scriptOrComment.FindIndex(src[i:])
+		if m == nil {
+			break
+		}
+		open := i + m[0]
+		if src[open+1] == '!' {
+			end := bytes.Index(src[open:], []byte("-->"))
+			if end < 0 {
+				break
+			}
+			i = open + end + len("-->")
+			continue
+		}
+		body := tagEnd(src, i+m[1]-1)
+		tag := src[open:body]
+		if s := scriptSrc.FindSubmatch(tag); s != nil {
+			out = append(out, "\nimport '"+string(s[1])+"'"...)
+		}
+		i = body
+		if bytes.HasSuffix(tag, []byte("/>")) {
+			continue
+		}
+		end := len(src)
+		if m := scriptClose.FindIndex(src[body:]); m != nil {
+			end = body + m[0]
+		}
+		copy(out[body:end], src[body:end])
+		i = end
+	}
+	return out
+}
+
+var (
+	astroFrontmatter = regexp.MustCompile(`(?s)\A\s*---(.*?\n)---`)
+	scriptOrComment  = regexp.MustCompile(`(?i)<!--|<script[\s/>]`)
+	scriptClose      = regexp.MustCompile(`(?i)</script\s*>`)
+	scriptSrc        = regexp.MustCompile(`(?i)\ssrc\s*=\s*["']([^"'\s]+)["']`)
+)
+
+// tagEnd returns where the tag whose attributes start at i ends, past its >.
+// A > inside quotes or an Astro {expression} doesn't end it.
+func tagEnd(src []byte, i int) int {
+	depth := 0
+	for ; i < len(src); i++ {
+		switch c := src[i]; {
+		case c == '"' || c == '\'' || c == '`':
+			for i++; i < len(src) && src[i] != c; i++ {
+				if src[i] == '\\' && depth > 0 { // HTML attributes have no escapes
+					i++
+				}
+			}
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+		case c == '>' && depth <= 0:
+			return i + 1
+		}
+	}
+	return len(src)
+}
+
 type jsProject struct {
 	configs  map[string]*jsConfig  // directory -> the tsconfig or jsconfig there, extends applied
 	packages map[string]*jsPackage // package name -> package
@@ -348,7 +432,39 @@ func (r resolver) resolveBare(from, spec string) []string {
 			return []string{f}
 		}
 	}
-	return nil
+	return r.frameworkAlias(from, spec)
+}
+
+// frameworkAlias resolves the aliases SvelteKit, Nuxt and Vite projects use
+// without a tsconfig in the repository saying so: SvelteKit and Nuxt
+// generate one, Vite has its own config. None can be a package's name, so a
+// file found this way is the one meant.
+func (r resolver) frameworkAlias(from, spec string) []string {
+	var dirs []string
+	alias, rest, _ := strings.Cut(spec, "/")
+	switch alias {
+	case "$lib":
+		dirs = []string{"src/lib"}
+	case "@", "~":
+		dirs = []string{"src", "app", "."}
+	default:
+		return nil
+	}
+	dir := path.Dir(from)
+	for {
+		if _, ok := r.js.imports[dir]; ok { // the nearest package.json
+			for _, d := range dirs {
+				if f, ok := r.probeJS(path.Join(dir, d, rest)); ok {
+					return []string{f}
+				}
+			}
+			return nil
+		}
+		if dir == "." || dir == "/" || dir == "" {
+			return nil
+		}
+		dir = path.Dir(dir)
+	}
 }
 
 // subpathImport resolves "#name" through the "imports" of the nearest

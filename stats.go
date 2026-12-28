@@ -52,6 +52,8 @@ var languageNames = map[string]string{
 	".toml":   "TOML",
 	".vue":    "Vue",
 	".svelte": "Svelte",
+	".astro":  "Astro",
+	".mdx":    "MDX",
 	".dart":   "Dart",
 	".ex":     "Elixir",
 	".exs":    "Elixir",

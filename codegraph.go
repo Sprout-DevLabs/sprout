@@ -27,7 +27,8 @@ import (
 // forms without a parser dependency.
 //
 // JS and TS imports skip comments and span lines, and resolve through
-// tsconfig paths and workspace packages (jsresolve.go).
+// tsconfig paths and workspace packages; Vue, Svelte and Astro files are
+// read as the scripts inside them (jsresolve.go).
 
 const maxSourceSize = 512 << 10
 
@@ -207,8 +208,8 @@ func graphSources(t *Tree, tests bool) sources {
 		case "pyproject.toml", "setup.py", "setup.cfg":
 			s.pyRoots = append(s.pyRoots, path.Dir(n.Rel), path.Join(path.Dir(n.Rel), "src"))
 		}
-		if ext := strings.ToLower(path.Ext(n.Name)); (ext == ".vue" || ext == ".svelte" || ext == ".astro") && !inDir(n.Rel, graphSkip) {
-			s.blind.unread[ext]++
+		if ext := strings.ToLower(path.Ext(n.Name)); ext == ".mdx" && !inDir(n.Rel, graphSkip) {
+			s.blind.unread[ext]++ // it can import components
 			return
 		}
 		isMod, lang := n.Name == "go.mod", langOf(n.Name) // cheap checks first: this visits every file
@@ -312,7 +313,7 @@ func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(
 			mu.Unlock()
 			if !ok {
 				if src, err := os.ReadFile(t.FSPath(fn)); err == nil {
-					_, specs = scanDecls(lang, src, false)
+					_, specs = scanDecls(lang, componentScript(fn.Name, src), false)
 				}
 				mu.Lock()
 				specCache[from] = specs
@@ -432,7 +433,7 @@ func parseSource(n *Node, fsPath string, wantSymbols bool, r resolver) fileFacts
 		return f
 	}
 	var specs []string
-	f.symbols, specs = scanDecls(lang, src, wantSymbols)
+	f.symbols, specs = scanDecls(lang, componentScript(n.Name, src), wantSymbols)
 	for _, spec := range specs {
 		for _, target := range r.resolve(lang, n.Rel, spec) {
 			if target != n.Rel {
@@ -456,7 +457,7 @@ func langOf(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".go":
 		return "go"
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts":
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".astro":
 		return "js"
 	case ".py":
 		return "py"
