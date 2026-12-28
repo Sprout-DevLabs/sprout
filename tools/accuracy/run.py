@@ -2,6 +2,8 @@
 
     python3 tools/accuracy/run.py              # every repository in repos.json
     python3 tools/accuracy/run.py ky click     # just these
+    python3 tools/accuracy/run.py --check      # fail if any score is below baseline.json
+    python3 tools/accuracy/run.py --update     # write the scores to baseline.json
 
 Repositories are fetched at their pinned commit into tools/accuracy/.cache.
 Each missed and wrong link is written to .cache/out/<repo>-<lang>.txt.
@@ -19,6 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))  # the sprout module
 CACHE = os.environ.get("SPROUT_ACCURACY_CACHE", os.path.join(HERE, ".cache"))
+BASELINE = os.path.join(HERE, "baseline.json")
 LANGS = {"js": "TS/JS", "py": "Python", "go": "Go", "rs": "Rust"}
 
 
@@ -110,10 +113,28 @@ def pct(a, b):
     return f"{100 * a / b:.0f}% ({a}/{b})" if b else "–"
 
 
+def worse(key, n, base):
+    """What got worse than the baseline: real links missed, or wrong ones drawn."""
+    if base is None:
+        return [f"{key}: not in baseline.json; run with --update"]
+    out = []
+    missed, wrong = n["want"] - n["hit"], n["got"] - n["right"]
+    if missed > base["missed"]:
+        out.append(f"{key}: misses {missed} links, {base['missed']} before")
+    if wrong > base["wrong"]:
+        out.append(f"{key}: draws {wrong} wrong links, {base['wrong']} before")
+    return out
+
+
 def main():
     repos = json.load(open(os.path.join(HERE, "repos.json")))
-    if sys.argv[1:]:
-        repos = [r for r in repos if r["name"] in sys.argv[1:]]
+    flags, names = [a for a in sys.argv[1:] if a.startswith("-")], [a for a in sys.argv[1:] if not a.startswith("-")]
+    if set(flags) - {"--check", "--update"}:
+        sys.exit(f"unknown option {flags}; see --check and --update at the top of this file")
+    if names:
+        repos = [r for r in repos if r["name"] in names]
+    baseline = json.load(open(BASELINE)) if os.path.exists(BASELINE) else {}
+    scored, problems = set(), []
     if not os.path.exists(os.path.join(HERE, "node_modules", "typescript")):
         sh(tool("npm"), "ci", "--no-audit", "--no-fund", "--silent", cwd=HERE)
     os.makedirs(os.path.join(CACHE, "out"), exist_ok=True)
@@ -138,10 +159,27 @@ def main():
                 continue  # nothing links here: stray scripts in another language's repository
             with open(os.path.join(CACHE, "out", f"{repo['name']}-{lang}.txt"), "w") as out:
                 out.writelines(report)
+            key = f"{repo['name']} {lang}"
+            scored.add(key)
+            if "--check" in flags:
+                problems += worse(key, n, baseline.get(key))
+            if "--update" in flags:
+                baseline[key] = {"missed": n["want"] - n["hit"], "wrong": n["got"] - n["right"]}
             found = "n/a (go/parser)" if lang == "go" else pct(n["found"], n["imports"])
             false = "–" if lang == "go" else str(n["false"])
             rows.append(f"| {repo['name']} | {LANGS[lang]} | {n['files']:,} | {found} | {false} | {pct(n['hit'], n['want'])} | {pct(n['right'], n['got'])} |")
     print("\n".join(rows))
+    if "--update" in flags:
+        with open(BASELINE, "w") as out:
+            json.dump(baseline, out, indent=2, sort_keys=True)
+            out.write("\n")
+    if "--check" in flags:
+        # A language that stops being scored at all is worse too.
+        ran = {r["name"] for r in repos}
+        problems += [f"{k}: no longer scored" for k in baseline if k.split()[0] in ran and k not in scored]
+        if problems:
+            sys.exit("\nWorse than baseline.json (the links are in .cache/out):\n  " + "\n  ".join(problems))
+        print("\nNo worse than baseline.json")
 
 
 if __name__ == "__main__":

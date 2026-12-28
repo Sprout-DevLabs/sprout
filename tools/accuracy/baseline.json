@@ -1,0 +1,46 @@
+{
+  "anyhow rs": {
+    "missed": 0,
+    "wrong": 0
+  },
+  "click py": {
+    "missed": 0,
+    "wrong": 1
+  },
+  "create-t3-turbo js": {
+    "missed": 0,
+    "wrong": 1
+  },
+  "fastapi-template js": {
+    "missed": 0,
+    "wrong": 0
+  },
+  "fastapi-template py": {
+    "missed": 0,
+    "wrong": 0
+  },
+  "kubernetes go": {
+    "missed": 119,
+    "wrong": 0
+  },
+  "kubernetes py": {
+    "missed": 0,
+    "wrong": 1
+  },
+  "ky js": {
+    "missed": 0,
+    "wrong": 0
+  },
+  "release-drafter js": {
+    "missed": 0,
+    "wrong": 0
+  },
+  "ripgrep rs": {
+    "missed": 4,
+    "wrong": 1
+  },
+  "taxonomy js": {
+    "missed": 0,
+    "wrong": 0
+  }
+}

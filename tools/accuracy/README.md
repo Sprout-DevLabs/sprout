@@ -9,6 +9,10 @@ python3 tools/accuracy/run.py            # every repository in repos.json
 python3 tools/accuracy/run.py ky click   # just these
 ```
 
+CI runs it with `--check` on pull requests that touch Go files, and fails if
+a score drops below `baseline.json`. When a change is meant to move the
+scores, `--update` rewrites that file; commit it with the change.
+
 Needs Go, Node and Python 3.11+. Repositories are fetched at the commits
 pinned in `repos.json` into `tools/accuracy/.cache`, and every missed or wrong
 link is written to `.cache/out/<repo>-<language>.txt`. Nothing here ships in
@@ -40,6 +44,8 @@ and a wrong one adds noise.
 | Python | Python's `ast` for imports; a written rule for which file an import means (see `truth/py.py`): source roots are the repository root, every folder with a `pyproject.toml`/`setup.py`/`setup.cfg`, and their `src/`. | Imports are exact. Python has no static resolver, so the file mapping is the best static answer, not a compiler's. Code is never run. |
 | Go | `go/parser` for imports; import paths map to the repository module with the longest matching path. | Checked per package: a link must land in the imported package's folder. Checking the exact file within the package would need a type checker. |
 | Rust | Rust's module rules (see `truth/rs.py`): `mod` declarations from each crate root in `Cargo.toml`, expanded `use` trees, `self`/`super`/`crate`, workspace crates, and qualified paths in code. | Follows the compiler's rules without macros or `cfg`. |
+
+Java and Kotlin aren't scored yet.
 
 ## Current
 
