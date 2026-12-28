@@ -49,7 +49,7 @@ func TestDependents(t *testing.T) {
 	a := filepath.Join(dir, "a/a.go")
 
 	out, _, _ := runCLI(t, "dependents", a)
-	if !strings.Contains(out, "1 file depend on a/a.go") || strings.Contains(out, "c/c.go") {
+	if !strings.Contains(out, "1 file depends on a/a.go") || strings.Contains(out, "c/c.go") {
 		t.Errorf("one hop should stop at b:\n%s", out)
 	}
 

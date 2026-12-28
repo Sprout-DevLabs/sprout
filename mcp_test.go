@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -643,5 +644,26 @@ func TestMCPNetworkPaths(t *testing.T) {
 		if _, err := s.callRootDir(`\\evil.invalid\share`); err == nil || !strings.Contains(err.Error(), "network share") {
 			t.Errorf("a network root should be refused: %v", err)
 		}
+	}
+}
+
+// Agents have arguments, not flags: what a tool suggests has to be a call
+// they can make.
+func TestMCPSuggestsCalls(t *testing.T) {
+	dir := impactRepo(t)
+	git(t, dir, "branch", "-M", "main")
+	dir, err := resolveRoot(dir) // as serveMCP does: a temp folder can be a link
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := func(name string) mcpTool {
+		return mcpTools[slices.IndexFunc(mcpTools, func(m mcpTool) bool { return m.Name == name })]
+	}
+	text, err := callTool(dir, tool("impact"), nil)
+	if err != nil || strings.Contains(text, "--") || !strings.Contains(text, "impact with rev main...HEAD") || !strings.Contains(text, "impact with commit HEAD") {
+		t.Errorf("impact with nothing changed: %v\n%s", err, text)
+	}
+	if _, err = callTool(dir, tool("deps"), json.RawMessage(`{"file": "README.md"}`)); err == nil || !strings.Contains(err.Error(), "call project_map") {
+		t.Errorf("deps of a README: %v", err)
 	}
 }
