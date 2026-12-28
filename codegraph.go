@@ -270,7 +270,12 @@ func inParallel(n int, f func(i int)) {
 func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(from, to FileID) (string, []string) {
 	// A query asks about many edges into or out of one file: parse each file once.
 	var mu sync.Mutex
-	goCache, specCache := map[FileID]*goFacts{}, map[FileID][]string{}
+	goCache := map[FileID]*goFacts{}
+	type read struct {
+		src   []byte
+		specs []string
+	}
+	readCache := map[FileID]read{}
 	parseGo := func(id FileID) *goFacts {
 		mu.Lock()
 		gf, ok := goCache[id]
@@ -305,21 +310,28 @@ func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(
 		}
 		if lang != "go" {
 			mu.Lock()
-			specs, ok := specCache[from]
+			file, ok := readCache[from]
 			mu.Unlock()
 			if !ok {
 				if src, err := os.ReadFile(t.FSPath(fn)); err == nil {
-					_, specs = scanDecls(lang, componentScript(fn.Name, src), false)
+					file.src = src
+					_, file.specs = scanDecls(lang, componentScript(fn.Name, src), false)
 				}
 				mu.Lock()
-				specCache[from] = specs
+				readCache[from] = file
 				mu.Unlock()
 			}
-			if reason := importReason(r, lang, fn.Rel, tn.Rel, specs); reason != "" || !isTestRel(fn.Rel) {
-				return reason, nil
+			if specs := importsOf(r, lang, fn.Rel, tn.Rel, file.specs); len(specs) > 0 {
+				var names []string
+				if lang == "js" && !isComponent(tn.Name) { // a component's names are its props, set in markup
+					names = jsNamesUsed(componentScript(fn.Name, file.src), file.src, specs)
+				}
+				return "imports " + specs[0], names
 			}
-			src, _ := os.ReadFile(t.FSPath(fn))
-			for _, p := range namedPaths(lang, src) {
+			if !isTestRel(fn.Rel) {
+				return "", nil
+			}
+			for _, p := range namedPaths(lang, file.src) {
 				if r.namedFile(fn.Rel, p) == tn.Rel {
 					return "names " + p, nil
 				}
@@ -334,16 +346,15 @@ func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(
 	}
 }
 
-// importReason is the import in from that resolves to to, or "".
-func importReason(r resolver, lang, from, to string, specs []string) string {
+// importsOf are the imports in from, of specs, that resolve to to.
+func importsOf(r resolver, lang, from, to string, specs []string) []string {
+	var found []string
 	for _, spec := range specs {
-		for _, target := range r.resolve(lang, from, spec) {
-			if target == to {
-				return "imports " + spec
-			}
+		if slices.Contains(r.resolve(lang, from, spec), to) && !slices.Contains(found, spec) {
+			found = append(found, spec)
 		}
 	}
-	return ""
+	return found
 }
 
 // goReason is what Go file from uses from to: the names it declares, used

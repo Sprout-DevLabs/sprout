@@ -7,5 +7,12 @@
   { "name": "fastapi-template", "url": "https://github.com/fastapi/full-stack-fastapi-template", "commit": "cb740b656d7a0a6c5e12c7bf8e50343ec94ee9c7", "why": "Python app rooted in backend/, plus a TypeScript frontend" },
   { "name": "kubernetes", "url": "https://github.com/kubernetes/kubernetes", "commit": "212d43e100c1ec5368dd8f165cc277af5f70ec9f", "why": "large multi-module Go" },
   { "name": "anyhow", "url": "https://github.com/dtolnay/anyhow", "commit": "2cbb4e1bcbf8e7015f8d8b04a291c4c0597030b4", "why": "single Rust crate" },
-  { "name": "ripgrep", "url": "https://github.com/BurntSushi/ripgrep", "commit": "3fce3b5bb0236da2df6d99672afb8a719642eca7", "why": "Rust workspace" }
+  { "name": "ripgrep", "url": "https://github.com/BurntSushi/ripgrep", "commit": "3fce3b5bb0236da2df6d99672afb8a719642eca7", "why": "Rust workspace" },
+  { "name": "gson", "url": "https://github.com/google/gson", "commit": "e44a74aa314719656369f5f6773fe0d358f8a8cd", "why": "Java library, Maven modules" },
+  { "name": "jsoup", "url": "https://github.com/jhy/jsoup", "commit": "d90d57521d931db7bf7ee464a4c0a1a9293db088", "why": "Java library, large packages" },
+  { "name": "okio", "url": "https://github.com/square/okio", "commit": "0ad572ba4029cafea4c29c9749337ee68e8c5ed6", "why": "Kotlin multiplatform library, expect and actual" },
+  { "name": "nowinandroid", "url": "https://github.com/android/nowinandroid", "commit": "2982e63cb691ad49cd009aab43dc206fee6699c2", "why": "Kotlin Android app, Gradle modules" },
+  { "name": "koel", "url": "https://github.com/koel/koel", "commit": "a6543064ac9a0595f7740706ad35d85e06155e98", "why": "Vue app, a Vite alias", "paths": { "@/*": ["resources/assets/js/*"] } },
+  { "name": "open-webui", "url": "https://github.com/open-webui/open-webui", "commit": "8f8ff29b4c6e869049ccc915b2d73ab5ff3f03d4", "why": "SvelteKit app, its $lib alias", "langs": ["js"], "paths": { "$lib": ["src/lib"], "$lib/*": ["src/lib/*"] } },
+  { "name": "starlight", "url": "https://github.com/withastro/starlight", "commit": "4958a7d78099cb9f0e398e575a2843e138c7efdd", "why": "Astro and MDX, pnpm workspace" }
 ]

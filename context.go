@@ -210,8 +210,8 @@ func fileContext(root string, g *Graph, id FileID, src string, budget int) strin
 var declName = regexp.MustCompile(`(?:func\s+(?:\([^)]*\)\s*)?|type\s+|class\s+|def\s+|fn\s+|struct\s+|enum\s+|trait\s+|interface\s+|const\s+|let\s+|var\s+|function\*?\s+|object\s+|fun\s+|record\s+|mod\s+)([A-Za-z_$][\w$]*)`)
 
 // usedSymbols keeps the declarations a file uses from one of its
-// dependencies. With the exact names (Go), those, and methods on those
-// types that src calls; otherwise, declarations whose name appears in src.
+// dependencies. With the exact names (Go, TypeScript and JavaScript), those,
+// and methods on those types that src calls; without them, when names is nil, declarations whose name appears in src.
 func usedSymbols(symbols []string, src string, names []string) []string {
 	exact := map[string]bool{}
 	for _, n := range names {
@@ -219,12 +219,16 @@ func usedSymbols(symbols []string, src string, names []string) []string {
 	}
 	var out []string
 	for _, s := range symbols {
+		if exact["default"] && strings.HasPrefix(s, "export default ") {
+			out = append(out, s)
+			continue
+		}
 		m := declName.FindStringSubmatch(s)
 		if m == nil {
 			continue
 		}
 		switch {
-		case len(exact) == 0:
+		case names == nil:
 			if wordIn(src, m[1]) {
 				out = append(out, s)
 			}

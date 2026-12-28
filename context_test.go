@@ -69,6 +69,23 @@ func TestContextJSON(t *testing.T) {
 	}
 }
 
+// Only the declarations a TypeScript file imports, under the names they have
+// where they're declared, not every one whose name turns up in it.
+func TestContextTypeScriptNames(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "package.json", "{}")
+	write(t, dir, "users.ts", "export function createUser() {}\nexport function remove() {}\nexport interface User {}\nexport default class Store {}\n")
+	write(t, dir, "ns.ts", "export function one() {}\nexport function two() {}\n")
+	write(t, dir, "effects.ts", "export function remove() {}\n")
+	write(t, dir, "app.ts", "import Db, { createUser as make, type User } from './users'\nimport * as ns from './ns'\nimport './effects'\n// one day, remove() this\nmake(); ns.two()\n")
+	out, _, _ := runCLI(t, "context", filepath.Join(dir, "app.ts"))
+	want := "effects.ts — imports ./effects\nns.ts — imports ./ns\n  export function two()\nusers.ts — imports ./users\n" +
+		"  export function createUser()\n  export interface User\n  export default class Store\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("missing %q in:\n%s", want, out)
+	}
+}
+
 func TestUsedSymbols(t *testing.T) {
 	syms := []string{"type Graph struct", "func (g *Graph) Deps(id FileID) []FileID", "func (g *Graph) Ranked() []FileID", "func helper()", "type Other struct"}
 	got := usedSymbols(syms, "g.Deps(x)", []string{"Graph"})

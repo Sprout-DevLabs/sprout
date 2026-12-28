@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -27,6 +28,104 @@ func jsImports(src []byte) []string {
 		}
 	}
 	return specs
+}
+
+var (
+	jsFrom      = regexp.MustCompile(`(\b(?:import|export)\b[^'";]*?)\bfrom\s*['"]([^'"]+)['"]`)
+	jsLoad      = regexp.MustCompile(`(?:\b(?:const|let|var)\s+(\{[^{}]*\}|[\w$]+)\s*=\s*(?:await\s+)?)?\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)(\.[\w$]+)?`)
+	jsKeyword   = regexp.MustCompile(`\b(?:import|export)\b`)
+	jsTypeOnly  = regexp.MustCompile(`^type(?:\s*[{*]|\s+[\w$])`) // not a default import called type
+	jsDefault   = regexp.MustCompile(`^[\w$]+`)
+	jsPlainName = regexp.MustCompile(`^[\w$]+$`)
+)
+
+// jsNamesUsed are the names a file uses from what specs import: createUser
+// for import { createUser as make } from "./users", "default" for a default
+// import, and X for u.X after import * as u. They're the names in the other
+// file. It's nil when they can't be told, as when u is passed along whole;
+// an import only run for its effects uses none, which is empty, not nil.
+// code is src's JavaScript; src may use a namespace in its markup too.
+func jsNamesUsed(code, src []byte, specs []string) []string {
+	code = stripJSComments(code)
+	for _, spec := range specs { // "./users" isn't a use of users
+		src = bytes.ReplaceAll(src, []byte(spec), nil)
+	}
+	names := []string{}
+	known := true
+	list := func(braces, as string) { // { a, type B, c as d }, or { c: d } from require
+		for _, item := range strings.Split(strings.Trim(braces, "{} \t\r\n"), ",") {
+			item, _, _ = strings.Cut(strings.TrimPrefix(strings.TrimSpace(item), "type "), as)
+			item, _, _ = strings.Cut(item, "=") // a default value
+			if item = strings.TrimSpace(item); strings.HasPrefix(item, "...") {
+				known = false
+			} else if item != "" {
+				names = append(names, item)
+			}
+		}
+	}
+	namespaces := 0
+	namespace := func(name string) {
+		// A name in another script, or not one at all; or more of them than
+		// real files have, as each means another look through src.
+		if namespaces++; namespaces > 20 || !jsPlainName.MatchString(name) {
+			known = false
+			return
+		}
+		uses := regexp.MustCompile(`(?:^|[^\w$.])` + regexp.QuoteMeta(name) + `(?:\s*\??\.\s*([A-Za-z_$][\w$]*)|[^\w$]|$)`)
+		bare := 0
+		for _, m := range uses.FindAllSubmatch(src, -1) {
+			if m[1] == nil {
+				bare++
+			} else {
+				names = append(names, string(m[1]))
+			}
+		}
+		known = known && bare <= 1 // the import itself
+	}
+	for _, m := range jsFrom.FindAllSubmatch(code, -1) {
+		if !slices.Contains(specs, string(m[2])) {
+			continue
+		}
+		at := jsKeyword.FindAllIndex(m[1], -1) // the last: an export before it may have no semicolon
+		keyword, clause := string(m[1][at[len(at)-1][0]:at[len(at)-1][1]]), strings.TrimSpace(string(m[1][at[len(at)-1][1]:]))
+		if jsTypeOnly.MatchString(clause) {
+			clause = strings.TrimSpace(clause[len("type"):])
+		}
+		if d := jsDefault.FindString(clause); d != "" {
+			names = append(names, "default")
+			clause = strings.TrimLeft(clause[len(d):], ", \t\r\n")
+		}
+		switch {
+		case strings.HasPrefix(clause, "{"):
+			list(clause, " as ")
+		case strings.HasPrefix(clause, "*"):
+			if f := strings.Fields(clause[1:]); keyword == "import" && len(f) == 2 {
+				namespace(f[1])
+			} else {
+				known = false // export * hands on everything
+			}
+		}
+	}
+	for _, m := range jsLoad.FindAllSubmatch(code, -1) {
+		if !slices.Contains(specs, string(m[2])) {
+			continue
+		}
+		switch to := string(m[1]); {
+		case m[3] != nil: // require("./x").name
+			names = append(names, string(m[3][1:]))
+		case strings.HasPrefix(to, "{"):
+			list(to, ":")
+		case to != "":
+			namespace(to)
+		default:
+			known = false
+		}
+	}
+	if !known {
+		return nil
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // stripJSComments blanks // and /* */ comments, and the text of template
@@ -119,6 +218,15 @@ func blankUntil(out []byte, i int, end func(int) bool) int {
 	return i
 }
 
+// isComponent reports a file with JavaScript or TypeScript inside it.
+func isComponent(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".vue", ".svelte", ".astro", ".mdx":
+		return true
+	}
+	return false
+}
+
 // componentScript is the JavaScript or TypeScript in a Vue, Svelte, Astro or
 // MDX file: its <script> blocks, Astro's frontmatter, or MDX's import and
 // export statements, with every other byte
@@ -126,10 +234,10 @@ func blankUntil(out []byte, i int, end func(int) bool) int {
 // added as an import. Other files are returned as they are.
 // ponytail: an import() in markup, like Svelte's {#await import("./x")}, is lost.
 func componentScript(name string, src []byte) []byte {
-	ext := strings.ToLower(path.Ext(name))
-	if ext != ".vue" && ext != ".svelte" && ext != ".astro" && ext != ".mdx" {
+	if !isComponent(name) {
 		return src
 	}
+	ext := strings.ToLower(path.Ext(name))
 	out := make([]byte, len(src))
 	for i, c := range src {
 		if out[i] = ' '; c == '\n' {

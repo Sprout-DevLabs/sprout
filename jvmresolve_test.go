@@ -2,7 +2,9 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 // TestJVMLinks: Java and Kotlin files link through their package, which
@@ -26,6 +28,10 @@ func TestJVMLinks(t *testing.T) {
 		"app/src/main/kotlin/Idle.kt":        "package com.acme.app\n\nimport com.acme.util.*\n\nval size = 1\n\nfun inner() {}\n",
 		"app/src/main/java/Calls.java":       "package com.acme.app;\nimport com.acme.util.UtilKt;\nclass Calls { int x = UtilKt.helper(1); }\n",
 		"app/src/androidTest/kotlin/Boxy.kt": "package com.acme.util\n\nval b = Box(1)\n",
+
+		main + "Full.java":   "package com.acme.other;\nclass Full { com.acme.Foo foo; }\n",
+		main + "Hides.java":  "package com.acme;\nimport java.io.Foo;\nclass Hides { Foo foo; }\n",
+		main + "Nested.java": "package com.acme;\nclass Nested { static class Foo {} Foo foo; int x = other.Foo; }\n",
 	})
 	wantDeps(t, g, main+"Bar.java", main+"Foo.java")
 	wantDeps(t, g, main+"Quiet.java")
@@ -38,6 +44,10 @@ func TestJVMLinks(t *testing.T) {
 	wantDeps(t, g, kt+"Idle.kt")
 	wantDeps(t, g, "app/src/main/java/Calls.java", kt+"Util.kt")
 	wantDeps(t, g, "app/src/androidTest/kotlin/Boxy.kt", kt+"Util.kt")
+
+	wantDeps(t, g, main+"Full.java", main+"Foo.java")
+	wantDeps(t, g, main+"Hides.java")
+	wantDeps(t, g, main+"Nested.java")
 
 	for rel, want := range map[string]bool{test + "FooTest.java": true, "app/src/androidTest/kotlin/Boxy.kt": true, main + "Bar.java": false} {
 		if id, _ := g.ID(rel); g.Files[id].Test != want {
@@ -56,5 +66,49 @@ func TestJVMLinks(t *testing.T) {
 	foo, _ := g.ID(main + "Foo.java")
 	if !slices.Contains(g.Deps(id), foo) {
 		t.Error("import com.acme.* doesn't link Api.java to Foo.java")
+	}
+}
+
+// TestKotlinScopes: a name is only the package's where Kotlin would look
+// there, and enum classes, extensions and expect declarations are found by
+// their names.
+func TestKotlinScopes(t *testing.T) {
+	g := graphFor(t, map[string]string{
+		"src/Theme.kt": "package a\n\nenum class Theme { LIGHT }\n",
+		"src/Lib.kt":   "package a\n\nfun write() {}\nval size = 1\nfun String.shout() = this\nprivate fun hidden() {}\nannotation class Mark\n",
+
+		"src/UsesTheme.kt": "package a\n\nclass T { val t: Theme = Theme.LIGHT }\n",
+		"src/Plain.kt":     "package a\n\nclass Plain { fun go(sink: Sink) { sink.write(); hidden() } }\n",
+		"src/Locals.kt":    "package a\n\nclass Locals(val size: Int) { fun write() {}\n fun go() { write(); f(size = size) } }\n",
+		"src/Loud.kt":      "package a\n\nval x = \"a\".shout()\n",
+		"src/Calls.kt":     "package a\n\nval x = write()\n",
+		"src/Ref.kt":       "package a\n\nval x = run(::write)\n",
+		"src/Other.kt":     "package a\n\nimport b.Mark\n\n@Mark class Other\n",
+		"src/Factory.kt":   "package a\n\nprivate fun Theme(x: Int) = Theme.LIGHT\nval t = Theme(1)\n",
+		"common/P.kt":      "package p\n\nexpect class P\n",
+		"jvm/P.kt":         "package p\n\nactual class P\n",
+		"js/P.kt":          "package p\n\nactual class P\n",
+	})
+	wantDeps(t, g, "src/UsesTheme.kt", "src/Theme.kt")
+	wantDeps(t, g, "src/Plain.kt")
+	wantDeps(t, g, "src/Locals.kt")
+	wantDeps(t, g, "src/Loud.kt", "src/Lib.kt")
+	wantDeps(t, g, "src/Calls.kt", "src/Lib.kt")
+	wantDeps(t, g, "src/Ref.kt", "src/Lib.kt")
+	wantDeps(t, g, "src/Other.kt")
+	wantDeps(t, g, "src/Factory.kt", "src/Theme.kt")
+	wantDeps(t, g, "jvm/P.kt", "common/P.kt")
+	wantDeps(t, g, "common/P.kt")
+}
+
+// A file made to be slow isn't. Unbounded, "val val val" takes over 10 s at this
+// size; it's small enough to stay quick under the race detector.
+func TestJVMHostileFile(t *testing.T) {
+	for _, word := range []string{"val ", "val a 1. ", "class ", "fun <", "a."} {
+		start := time.Now()
+		parseJVM("kt", "a.kt", []byte(strings.Repeat(word, 48_000/len(word))))
+		if took := time.Since(start); took > 8*time.Second {
+			t.Errorf("%q repeated: %v", word, took)
+		}
 	}
 }

@@ -13,7 +13,7 @@ CI runs it with `--check` on pull requests that touch Go files, and fails if
 a score drops below `baseline.json`. When a change is meant to move the
 scores, `--update` rewrites that file; commit it with the change.
 
-Needs Go, Node and Python 3.11+. Repositories are fetched at the commits
+Needs Go, Node, Python 3.11+ and a JDK (17 or later). Repositories are fetched at the commits
 pinned in `repos.json` into `tools/accuracy/.cache`, and every missed or wrong
 link is written to `.cache/out/<repo>-<language>.txt`. Nothing here ships in
 the `sprout` binary; the graph comes from `TestDumpGraph` in
@@ -40,12 +40,13 @@ and a wrong one adds noise.
 
 | Language | Ground truth | Strength |
 |---|---|---|
-| TS/JS | The TypeScript compiler: `preProcessFile` for imports, `resolveModuleName` with the nearest `tsconfig.json`/`jsconfig.json`. Workspace packages are linked into `node_modules` first, as a package manager would. | Exact, except aliases defined only in bundler config (webpack, Vite), which the compiler can't see either. Without a configured strategy, resolution follows `bundler` rules. |
+| TS/JS | The TypeScript compiler: `preProcessFile` for imports, `resolveModuleName` with the nearest `tsconfig.json`/`jsconfig.json`. Workspace packages are linked into `node_modules` first, as a package manager would. Scripts in Vue, Svelte, Astro and MDX files are found by each one's own compiler. | Exact. Aliases defined only by a framework or bundler (SvelteKit, Vite) are given in `repos.json`, since the compiler can't see them. Without a configured strategy, resolution follows `bundler` rules. |
 | Python | Python's `ast` for imports; a written rule for which file an import means (see `truth/py.py`): source roots are the repository root, every folder with a `pyproject.toml`/`setup.py`/`setup.cfg`, and their `src/`. | Imports are exact. Python has no static resolver, so the file mapping is the best static answer, not a compiler's. Code is never run. |
 | Go | `go/parser` for imports; import paths map to the repository module with the longest matching path. | Checked per package: a link must land in the imported package's folder. Checking the exact file within the package would need a type checker. |
 | Rust | Rust's module rules (see `truth/rs.py`): `mod` declarations from each crate root in `Cargo.toml`, expanded `use` trees, `self`/`super`/`crate`, workspace crates, and qualified paths in code. | Follows the compiler's rules without macros or `cfg`. |
 
-Java and Kotlin aren't scored yet.
+| Java | `javac`, through its compiler API (see `truth/Jvm.java`): every type a file names, in an import or in code, and the file it's declared in. | Exact for types. Constants and methods named only by a static import count as their class. Links from Java to Kotlin files aren't judged: `javac` can't see them. |
+| Kotlin | Files are parsed with the tree-sitter grammar and names resolved by Kotlin's scoping rules (see `truth/kt.mjs`). | Kotlin's compiler can't analyze a project without its dependencies. A name that needs types to resolve, such as an extension after a dot, is accepted but not required. Files the grammar can't parse (5 of okio's 313) aren't scored. |
 
 ## Current
 
@@ -55,7 +56,10 @@ was 97%, 151/155, before Sprout did):
 
 | Repository | Language | Files | In-repo imports found | False imports | Links found | Links correct |
 |---|---|---:|---:|---:|---:|---:|
-| taxonomy | TS/JS | 131 | 100% (270/270) | 0 | 100% (270/270) | 100% (270/270) |
+| taxonomy | TS/JS | 146 | 100% (270/270) | 0 | 100% (270/270) | 100% (270/270) |
+| koel | TS/JS, Vue | 1,065 | 100% (4224/4224) | 3 | 100% (4163/4163) | 100% (4163/4163) |
+| open-webui | TS/JS, Svelte | 1,183 | 100% (6517/6517) | 35 | 100% (6426/6426) | 100% (6426/6431) |
+| starlight | TS/JS, Astro, MDX | 649 | 100% (1207/1207) | 8 | 100% (1160/1160) | 100% (1160/1161) |
 | ky | TS/JS | 87 | 100% (164/164) | 0 | 100% (157/157) | 100% (157/157) |
 | release-drafter | TS/JS | 225 | 100% (486/486) | 0 | 100% (465/465) | 100% (465/465) |
 | create-t3-turbo | TS/JS | 77 | 100% (117/117) | 4 | 100% (113/113) | 99% (113/114) |
@@ -65,16 +69,42 @@ was 97%, 151/155, before Sprout did):
 | kubernetes | Go | 13,002 | n/a (go/parser) | – | 100% (56018/56137) | 100% (56018/56018) |
 | anyhow | Rust | 29 | 100% (99/99) | 4 | 100% (53/53) | 100% (53/53) |
 | ripgrep | Rust | 106 | 100% (683/686) | 7 | 99% (270/274) | 100% (270/271) |
+| gson | Java | 244 | 100% (1098/1098) | 0 | 100% (1314/1314) | 100% (1314/1314) |
+| jsoup | Java | 204 | 100% (943/943) | 0 | 100% (1406/1406) | 100% (1406/1407) |
+| okio | Java | 28 | – | 0 | 100% (1/1) | 100% (1/1) |
+| okio | Kotlin | 308 | 100% (789/789) | 0 | 100% (2416/2419) | 100% (3172/3184) |
+| nowinandroid | Kotlin | 310 | 100% (940/940) | 0 | 100% (959/959) | 100% (981/985) |
 
-Every remaining "wrong" link was checked by hand, and in each case Sprout is
+Scoring Kotlin found a real bug: `enum class Theme` was read as a type named
+`class`, so files linked to every enum in their package and nothing linked to
+`Theme`. With names after a dot and a file's own declarations also counted as
+uses of its package, only 55% (3286/5932) of okio's links were right, and 92%
+(952/1039) of nowinandroid's.
+
+Sprout is wrong about 13 of these links, in jsoup and okio: a constant or an
+enum entry has the name of a class in its package. It misses 3 in okio: a name
+used only inside a string template, and imports of files whose names start
+with a dash.
+
+Every other "wrong" link was checked by hand, and in each case Sprout is
 right and the ground truth is too narrow:
 
 - create-t3-turbo: `next.config.js` loads `./src/env` with `jiti.import(...)`,
   a real build-time dependency the TypeScript compiler doesn't count.
+- open-webui: `preProcessFile` loses its place partway through
+  `RichTextInput.svelte` and misses the imports after that point.
+- starlight: `packages/markdoc/components.ts` re-exports an Astro component
+  from the neighbouring package by its path.
 - click: `tests/test_arguments.py` does `from test_options import ...`; pytest
   puts the tests folder on the path. The Python rule only uses manifest roots.
 - ripgrep: `crates/core/main.rs` calls `flags::parse()`, a function defined in
   `flags/parse.rs` and re-exported by `flags`; the module rules stop at `flags`.
+- nowinandroid: the grammar doesn't see `annotation class ApplicationScope`,
+  which three files import, and `InterestsScreenTest.kt` declares a private
+  `InterestsScreen` that calls the real one.
+
+open-webui's Python isn't scored: its app runs from `backend/`, which has no
+manifest, so the Python rule finds almost none of its imports.
 
 Kubernetes' few Python scripts aren't shown: they have one link
 (`hack/boilerplate/boilerplate_test.py` imports its neighbour, which is right).
