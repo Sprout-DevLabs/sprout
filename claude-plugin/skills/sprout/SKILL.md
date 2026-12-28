@@ -6,7 +6,7 @@ description: Use Sprout's MCP tools instead of grep for how files relate in this
 # Sprout
 
 Sprout resolves imports the way each language does (Go, TypeScript/JavaScript,
-Python, Rust, Java, Kotlin), so it finds what text search misses: files that
+Vue, Svelte, Astro, Python, Rust, Java, Kotlin), so it finds what text search misses: files that
 use a name without mentioning the file, and tests that reach a change through
 other files. One call answers what would take many greps.
 

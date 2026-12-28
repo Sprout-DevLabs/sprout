@@ -623,7 +623,7 @@ func declaresWord(root, rel, name string) bool {
 		return false
 	}
 	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-	symbols, _ := scanDecls(langOf(rel), src, true)
+	symbols, _ := scanDecls(langOf(rel), componentScript(rel, src), true)
 	for _, s := range symbols {
 		if word.MatchString(s) {
 			return true

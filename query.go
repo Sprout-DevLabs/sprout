@@ -36,13 +36,11 @@ type queryResult struct {
 	BlindSpots    []string   `json:"blindSpots,omitempty"` // dependents only: files the graph couldn't fully read
 }
 
-// runQuery runs deps or dependents. root is the project root; "" finds it
-// from the file (the nearest .git above it).
 // notInGraph says why rel has no place in the dependency graph, and what to
 // try instead.
 func notInGraph(rel string) string {
 	if langOf(rel) == "" {
-		return rel + " isn't source code Sprout reads (Go, TypeScript/JavaScript, Python, Rust, Java, Kotlin). For an overview of the project, try sprout tour"
+		return rel + " isn't source code Sprout reads (Go, TypeScript/JavaScript, Vue, Svelte, Astro, Python, Rust, Java, Kotlin). For an overview of the project, try sprout tour"
 	}
 	return rel + " isn't in the dependency graph: it's ignored, vendored or very large"
 }
@@ -79,6 +77,8 @@ func fileArg(cmd, arg string, args []string, stderr io.Writer) (string, int) {
 	return abs, 0
 }
 
+// runQuery runs deps or dependents. root is the project root; "" finds it
+// from the file (the nearest .git above it).
 func runQuery(cmd string, args []string, root string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("sprout "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -248,9 +248,6 @@ func printHits(w io.Writer, g *Graph, cmd, rel string, hits []queryHit) {
 	}
 }
 
-// projectRoot is the nearest directory above the file holding .git, so
-// imports resolve against the whole repository; outside one, the current
-// directory if the file is under it, else the file's own directory.
 // gitTop is the nearest folder at or above dir holding .git, or "".
 func gitTop(dir string) string {
 	for {
@@ -265,6 +262,9 @@ func gitTop(dir string) string {
 	}
 }
 
+// projectRoot is the nearest directory above the file holding .git, so
+// imports resolve against the whole repository; outside one, the current
+// directory if the file is under it, else the file's own directory.
 func projectRoot(file string) string {
 	if dir := gitTop(filepath.Dir(file)); dir != "" {
 		return dir

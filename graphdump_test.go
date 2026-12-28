@@ -44,7 +44,7 @@ func TestDumpGraph(t *testing.T) {
 			if src, err := os.ReadFile(fsPath[gf.Rel]); err == nil && len(src) <= maxSourceSize && bytes.IndexByte(src, 0) < 0 {
 				// Import statements only: for Rust that's use and mod, not the
 				// qualified paths in code that scanDecls also resolves.
-				_, specs := scanDecls(f.Lang, src, false)
+				_, specs := scanDecls(f.Lang, componentScript(gf.Rel, src), false)
 				if f.Lang == "rs" {
 					code := stripRustComments(src)
 					specs = rsImports(code, inlineModules(code))

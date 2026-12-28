@@ -49,6 +49,52 @@ import {gen} from './generated';
 	}
 }
 
+// Vue, Svelte and Astro files import from their scripts only: not from
+// markup, HTML comments or styles.
+func TestComponentImports(t *testing.T) {
+	g := graphFor(t, map[string]string{
+		"a.ts": "", "b.ts": "", "c.ts": "", "d.ts": "", "e.ts": "", "no.ts": "",
+		"App.vue": "<!-- <script>import './no'</script> -->\n<template><p>import x from './no'</p></template>\n" +
+			"<script>import './a'</script>\n<script setup lang=\"ts\" generic=\"T extends Map<string, U>\">\nimport B from './Box.svelte'\n// import './no'\n</script>\n" +
+			"<script src=\"./b.ts\"></script>\n<style>@import './no';</style>\n",
+		"Box.svelte": "<script context=\"module\">import './a'</script>\n<SCRIPT>import './b'</SCRIPT>\n{'import \"./no\"'}\n",
+		"Page.astro": "---\nimport App from './App.vue';\nconst s = '<!--';\n---\n<script is:inline set:html={x + \"if (a => b) {\"}></script>\n" +
+			"<script src=\"./c.ts\" />\n<p>import './no'</p>\n<script>import './d'</script>\n<!-- unclosed <script>import './no'</script>\n",
+		"Bare.astro": "<p>---</p>\n<script>\nimport './e'",
+		"use.ts":     "import App from './App.vue'\n",
+	})
+	wantDeps(t, g, "App.vue", "a.ts", "Box.svelte", "b.ts")
+	wantDeps(t, g, "Box.svelte", "a.ts", "b.ts")
+	wantDeps(t, g, "Page.astro", "App.vue", "c.ts", "d.ts")
+	wantDeps(t, g, "Bare.astro", "e.ts")
+	wantDeps(t, g, "use.ts", "App.vue")
+	app, _ := g.ID("App.vue")
+	b, _ := g.ID("b.ts")
+	if got := g.Why(app, b); got != "imports ./b.ts" {
+		t.Errorf("Why(App.vue, b.ts) = %q", got)
+	}
+}
+
+// SvelteKit, Nuxt and Vite aliases work without a tsconfig, from the
+// nearest package.json, and only for files that exist.
+func TestFrameworkAliases(t *testing.T) {
+	g := graphFor(t, map[string]string{
+		"kit/package.json":            "{}",
+		"kit/src/lib/index.ts":        "",
+		"kit/src/lib/a.ts":            "",
+		"kit/src/routes/+page.svelte": "<script>import '$lib'; import '$lib/a'; import '$libs/a'; import '$app/a'</script>",
+		"vite/package.json":           "{}",
+		"vite/src/a.js":               "",
+		"vite/src/main.js":            "import '@/a'; import '@/gone'; import '@scope/a'",
+		"nuxt/package.json":           "{}",
+		"nuxt/utils/a.ts":             "",
+		"nuxt/pages/index.vue":        "<script setup>import '~/utils/a'</script>",
+	})
+	wantDeps(t, g, "kit/src/routes/+page.svelte", "kit/src/lib/a.ts", "kit/src/lib/index.ts")
+	wantDeps(t, g, "vite/src/main.js", "vite/src/a.js")
+	wantDeps(t, g, "nuxt/pages/index.vue", "nuxt/utils/a.ts")
+}
+
 func TestTSConfigPaths(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		// Comments and trailing commas are allowed in tsconfig files.
