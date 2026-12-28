@@ -196,6 +196,21 @@ Tests: 88 files, 67 Go packages
   (runs 12 of 67; --all prints the full command)
 ```
 
+Imports don't show everything that belongs together: a schema and the code
+that queries it, a stylesheet and its markup, a browser test and the page it
+opens. So `impact` also lists files that were in at least half the commits
+(and three or more) that touched a changed file, but aren't in this change:
+
+```
+Usually changed in the same commits, but not in this change:
+  scripts/ui-smoke.js  in 15 of 18 commits to src/components/room/Dialogs.astro
+  src/client/room.ts   in 15 of 18 commits to src/components/room/Dialogs.astro
+```
+
+It works for any file, source code or not. It's a prompt to look, not a rule:
+replayed over seven projects' histories, 69% of the files it named did change
+in the same commit ([tools/history](tools/history/README.md)).
+
 In Go, it also follows the change function by function within its package,
 so `go test` gets a `-run` with only the tests that reach it, when that's
 under half of them. A package whose changed methods another module could call
@@ -253,8 +268,8 @@ reported, since it's usually a typo. `--json` is for scripts.
 
 `sprout context FILE` is what to know before changing one file, fitted to a
 token budget (`--budget`, default 1500): the signatures it actually uses from
-each dependency, the files that use it and why, the tests that reach it, then
-what it declares. Agents get it as the `context` MCP tool.
+each dependency, the files that use it and why, the tests that reach it, the files that usually
+change in the same commits, then what it declares. Agents get it as the `context` MCP tool.
 
 ```
 $ sprout context pkg/controller/garbagecollector/garbagecollector.go --budget 700   # in kubernetes

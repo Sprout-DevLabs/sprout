@@ -56,11 +56,11 @@ func runContext(args []string, root string, stdout, stderr io.Writer) int {
 	}
 	src, _ := os.ReadFile(abs)
 	if *asJSON {
-		data, _ := json.Marshal(gatherContext(g, id, string(src)))
+		data, _ := json.Marshal(gatherContext(root, g, id, string(src)))
 		fmt.Fprintf(stdout, "%s\n", data)
 		return 0
 	}
-	fmt.Fprint(stdout, fileContext(g, id, string(src), *budget))
+	fmt.Fprint(stdout, fileContext(root, g, id, string(src), *budget))
 	return 0
 }
 
@@ -85,13 +85,14 @@ type contextResult struct {
 	Users         []contextUser `json:"users"`
 	Tests         []string      `json:"tests"` // nearest first
 	Declarations  []string      `json:"declarations"`
-	BlindSpots    []string      `json:"blindSpots,omitempty"` // files the graph couldn't fully read, so users and tests may be missing
+	Together      []togetherHit `json:"changedTogether,omitempty"` // files that usually change with it
+	BlindSpots    []string      `json:"blindSpots,omitempty"`      // files the graph couldn't fully read, so users and tests may be missing
 
 	affected int // non-test files that reach it, directly or not
 }
 
 // gatherContext collects the context of one file.
-func gatherContext(g *Graph, id FileID, src string) contextResult {
+func gatherContext(root string, g *Graph, id FileID, src string) contextResult {
 	f := g.Files[id]
 	r := contextResult{
 		SchemaVersion: 1,
@@ -101,6 +102,7 @@ func gatherContext(g *Graph, id FileID, src string) contextResult {
 		Users:         []contextUser{},
 		Tests:         []string{},
 		Declarations:  append([]string{}, f.Symbols...),
+		Together:      changedTogether(root, []string{f.Rel}),
 		BlindSpots:    g.BlindSpots(),
 	}
 	deps := follow(g, []FileID{id}, false, 1, false)
@@ -131,8 +133,8 @@ func gatherContext(g *Graph, id FileID, src string) contextResult {
 }
 
 // fileContext renders the context of one file, spending about budget tokens.
-func fileContext(g *Graph, id FileID, src string, budget int) string {
-	r := gatherContext(g, id, src)
+func fileContext(root string, g *Graph, id FileID, src string, budget int) string {
+	r := gatherContext(root, g, id, src)
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n", r.File)
@@ -194,6 +196,12 @@ func fileContext(g *Graph, id FileID, src string, budget int) string {
 	}
 	testLines = append(testLines, capList(r.Tests, 8)...)
 	add("tests that reach it", testLines, 0.45)
+
+	var togetherLines []string
+	for _, h := range r.Together {
+		togetherLines = append(togetherLines, fmt.Sprintf("%s — in %d of its %s", printable(h.Path), h.Commits, plural(h.Of, "commit")))
+	}
+	add("usually changed in the same commits", togetherLines, 0.5)
 
 	add("declares", r.Declarations, 1)
 	return b.String()

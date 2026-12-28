@@ -33,8 +33,9 @@ type impactResult struct {
 
 	goWhole      map[string]string // package not narrowed -> why
 	Symbol       string            `json:"symbol,omitempty"`
-	BlindSpots   []string          `json:"blindSpots,omitempty"`   // files the graph couldn't fully read, so Affected and Tests may miss some
-	TestCommands []testCmd         `json:"testCommands,omitempty"` // Python, JS/TS and Rust tests, by project
+	Together     []togetherHit     `json:"changedTogether,omitempty"` // files that usually change with these, and didn't
+	BlindSpots   []string          `json:"blindSpots,omitempty"`      // files the graph couldn't fully read, so Affected and Tests may miss some
+	TestCommands []testCmd         `json:"testCommands,omitempty"`    // Python, JS/TS and Rust tests, by project
 
 	gone []string // the deleted files in the graph
 	base string   // with nothing uncommitted: the branch to suggest --diff against
@@ -134,6 +135,9 @@ func runImpact(args []string, root string, stdout, stderr io.Writer) int {
 	res.Symbol = *symbol
 	traceImpact(g, &res, root, changed, deleted, *depth)
 	res.BlindSpots = g.BlindSpots()
+	if *symbol == "" { // history is by file: it says nothing about one function
+		res.Together = changedTogether(root, append(changed, deleted...))
+	}
 
 	if *asJSON {
 		explain(g, res.Affected, true)
@@ -709,6 +713,7 @@ func printImpact(w io.Writer, g *Graph, res impactResult, all bool) {
 		switch {
 		case len(res.Untracked)+len(res.Deleted) > 0:
 			fmt.Fprintf(w, "No source files Sprout reads changed (%s): nothing to trace\n", res.Source)
+			printTogether(w, res.Together)
 		default:
 			fmt.Fprintf(w, "Nothing changed (%s)\n", res.Source)
 		}
@@ -745,6 +750,7 @@ func printImpact(w io.Writer, g *Graph, res impactResult, all bool) {
 	}
 	printAffected(w, g, code, direct, all)
 	printImpactTests(w, res, all)
+	printTogether(w, res.Together)
 	printBlindSpots(w, res.BlindSpots)
 	if len(res.Untracked) > 0 {
 		fmt.Fprintf(w, "\nNot traced (not source code Sprout reads): %s\n", printable(strings.Join(capList(res.Untracked, 6), ", ")))

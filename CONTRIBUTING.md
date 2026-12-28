@@ -70,12 +70,14 @@ Node and Python; you only need those if you work on them.
 | `query.go` | `sprout deps` and `sprout dependents` |
 | `impact.go` | `sprout impact` |
 | `context.go` | `sprout context` |
+| `together.go` | Files that usually change in the same commits, for `impact` and `context` |
 | `ai.go`, `entry.go` | `--ai` map, `--entry` reading order |
 | `remote.go` | Cloning `github.com/owner/repo` and other URLs |
 | `mcp.go` | `sprout mcp` server |
 | `completion.go` | `--completion` and `--man`, generated from the flags |
 | `output_json.go`, `stats.go`, `project.go`, `color.go` | `--json`, `--stats`, stack detection, terminal output |
 | `tools/accuracy` | Scores the graph against each language's own tooling |
+| `tools/history` | Checks how often files said to change together do |
 | `tools/agent-eval` | Measures whether Sprout helps a coding agent |
 
 The website and user docs are in

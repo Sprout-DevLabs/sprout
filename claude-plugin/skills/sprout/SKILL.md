@@ -19,6 +19,8 @@ other files. One call answers what would take many greps.
 | What did my edits affect, and which tests do I run | `impact` with no arguments (uncommitted changes) |
 | Who imports this file / what does it import | `dependents` / `deps` with `file` |
 
+- "Usually changed in the same commits" in `impact` comes from git history, not
+  imports: open those files and decide whether they need the change too.
 - Run the test command `impact` prints. For Go it narrows `go test` with `-run`
   to the tests that reach the change.
 - If a tool says the folder is the home folder or isn't a project, pass `root`
