@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"html"
 	"io"
@@ -287,12 +288,7 @@ func topLanguages(langs map[string]int, limit int) string {
 			total += n
 		}
 	}
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].n != list[j].n {
-			return list[i].n > list[j].n
-		}
-		return list[i].name < list[j].name
-	})
+	slices.SortFunc(list, func(a, b lc) int { return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.name, b.name)) })
 	var parts []string
 	for i, l := range list {
 		if i == limit || total == 0 {
@@ -551,12 +547,7 @@ func writeGitContext(b *strings.Builder, repo *gitRepo) {
 			hot = append(hot, fc{p, n})
 		}
 	}
-	sort.Slice(hot, func(i, j int) bool {
-		if hot[i].n != hot[j].n {
-			return hot[i].n > hot[j].n
-		}
-		return hot[i].p < hot[j].p
-	})
+	slices.SortFunc(hot, func(a, b fc) int { return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.p, b.p)) })
 	var parts []string
 	for i, h := range hot {
 		if i == 5 {

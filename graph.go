@@ -1,10 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -126,12 +127,8 @@ func (g *Graph) Ranked() []FileID {
 			out = append(out, FileID(id))
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if g.usedBy[a] != g.usedBy[b] {
-			return g.usedBy[a] > g.usedBy[b]
-		}
-		return g.Files[a].Rel < g.Files[b].Rel
+	slices.SortFunc(out, func(a, b FileID) int {
+		return cmp.Or(cmp.Compare(g.usedBy[b], g.usedBy[a]), cmp.Compare(g.Files[a].Rel, g.Files[b].Rel))
 	})
 	return out
 }
@@ -165,12 +162,7 @@ func (b *graphBuilder) link(from, to FileID) {
 
 func (b *graphBuilder) build() *Graph {
 	e := b.edges
-	sort.Slice(e, func(i, j int) bool {
-		if e[i].from != e[j].from {
-			return e[i].from < e[j].from
-		}
-		return e[i].to < e[j].to
-	})
+	slices.SortFunc(e, func(a, b graphEdge) int { return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to)) })
 	uniq := e[:0]
 	for i, x := range e {
 		if i == 0 || x != e[i-1] {
