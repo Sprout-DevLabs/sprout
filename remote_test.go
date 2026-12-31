@@ -80,8 +80,7 @@ func TestMCPRefusesRemote(t *testing.T) {
 	}
 }
 
-// tour works on a repository URL, and its next steps don't point into the
-// temporary clone, which is gone when tour ends.
+// tour works on a repository URL, and its next steps don't point into the temporary clone.
 func TestTourRemote(t *testing.T) {
 	src := setupGitRepo(t)
 	write(t, src, "README.md", "A tiny project for testing tours.\n")

@@ -11,10 +11,7 @@ import (
 	"strings"
 )
 
-// sprout context FILE: what to know before editing a file, fitted to a
-// token budget. What it declares; what it depends on, with only the
-// signatures it uses from each; who uses it and why; and the tests that
-// reach it.
+// sprout context FILE: what to know before editing a file, fitted to a token budget.
 
 func runContext(args []string, root string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("sprout context", flag.ContinueOnError)
@@ -75,8 +72,7 @@ type contextUser struct {
 	Reason string `json:"reason"`
 }
 
-// contextResult is what sprout context reports, gathered once and rendered
-// as text (fitted to the budget) or JSON (in full).
+// contextResult is gathered once, then rendered as text (fitted to the budget) or JSON (in full).
 type contextResult struct {
 	SchemaVersion int           `json:"schemaVersion"`
 	Command       string        `json:"command"`
@@ -119,8 +115,7 @@ func gatherContext(root string, g *Graph, id FileID, src string) contextResult {
 			r.Users = append(r.Users, contextUser{h.Path, h.Reason})
 		}
 	}
-	// reach is nearest first, so tests are too: the ones that import the
-	// file come before the ones that reach it through others.
+	// reach is nearest first, so tests that import the file come before ones that reach it through others.
 	for _, h := range reach {
 		switch {
 		case runnableTest(g.Files[h.id]):
@@ -147,9 +142,7 @@ func fileContext(root string, g *Graph, id FileID, src string, budget int) strin
 	printBlindSpots(&b, r.BlindSpots)
 	used := estimateTokens(b.String())
 
-	// Each section gets a share of what's left, and passes on what it
-	// doesn't spend. The file's own declarations come last: whoever edits
-	// it reads those anyway; the rest is what they can't see from it.
+	// Each section gets a share of what's left and passes on the rest; own declarations go last, since an editor reads those anyway.
 	add := func(title string, items []string, share float64) {
 		if len(items) == 0 {
 			return
@@ -209,9 +202,7 @@ func fileContext(root string, g *Graph, id FileID, src string, budget int) strin
 
 var declName = regexp.MustCompile(`(?:func\s+(?:\([^)]*\)\s*)?|type\s+|class\s+|def\s+|fn\s+|struct\s+|enum\s+|trait\s+|interface\s+|const\s+|let\s+|var\s+|function\*?\s+|object\s+|fun\s+|record\s+|mod\s+)([A-Za-z_$][\w$]*)`)
 
-// usedSymbols keeps the declarations a file uses from one of its
-// dependencies. With the exact names (Go, TypeScript and JavaScript), those,
-// and methods on those types that src calls; without them, when names is nil, declarations whose name appears in src.
+// usedSymbols keeps the declarations src uses from a dependency: those in names and their methods, or by mention when names is nil.
 func usedSymbols(symbols []string, src string, names []string) []string {
 	exact := map[string]bool{}
 	for _, n := range names {
@@ -235,8 +226,7 @@ func usedSymbols(symbols []string, src string, names []string) []string {
 		case exact[m[1]] && !goMethod.MatchString(s):
 			out = append(out, s)
 		case goMethod.MatchString(s):
-			// A method on a used type that src calls, or one named exactly
-			// (declared here on a type from elsewhere).
+			// A method on a used type that src calls, or one named exactly (declared here on a type from elsewhere).
 			if r := goMethod.FindStringSubmatch(s); exact[r[1]] && wordIn(src, m[1]) || exact[m[1]] {
 				out = append(out, s)
 			}

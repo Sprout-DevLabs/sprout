@@ -7,20 +7,9 @@ import (
 	"strings"
 )
 
-// Java and Kotlin. A file sees its own package's declarations without
-// importing them, so links come from the names it uses as well as from its
-// imports: what's in its package, what it imports by name, and, under an
-// import ending in .*, whichever of that package's names it uses.
-//
-// ponytail: names are matched as words, with the scoping rules that need no
-// types: a name after a dot is an extension or nothing, and one the file
-// declares or imports itself isn't the package's. A name only inside a Kotlin
-// string template isn't seen.
+// Java and Kotlin: a file sees its own package without importing it, so links come from the names it uses as well as its imports.
 
-// jvmFacts is what one Java or Kotlin file declares and refers to. An
-// extension is declared as ".name", and a name that can mean one is used as
-// ".name" too; an expect declaration is also "expect name", which its actual
-// uses.
+// jvmFacts is what one file declares and refers to; extensions are ".name", and expect declarations also "expect name".
 type jvmFacts struct {
 	pkg      string
 	declares []string        // top-level names other files can see
@@ -33,8 +22,7 @@ var (
 	jvmPackage = regexp.MustCompile(`(?m)(?:^|;)\s*package\s+([\w.]+)`)
 	jvmImport  = regexp.MustCompile(`(?m)(?:^|;)[ \t]*import\s+(?:static\s+)?(\w+(?:\.\w+)*(?:\.\*)?)(?:[ \t]+as[ \t]+(\w+))?`)
 	jvmType    = regexp.MustCompile(`\b(?:enum\s+class|class|interface|enum|record|object|typealias)\s+([A-Za-z_]\w*)`)
-	// The keyword, a receiver if it's an extension, and the name. Lengths are
-	// bounded, or a file of nothing but "val val val" takes minutes.
+	// The keyword, an extension's receiver, and the name. Lengths are bounded, or a file of "val val val" takes minutes.
 	ktMember = regexp.MustCompile(`\b(fun|val|var)\s+(?:<[^>]{0,99}>\s*)?((?:[\w<>?, *]{1,99}\.){0,8})([A-Za-z_]\w*)`)
 	ktMany   = regexp.MustCompile(`\b(?:val|var|for)\s*\(([^()]*)`) // val (a, b), for (x in xs)
 	ktMark   = regexp.MustCompile(`\b(?:private|expect|actual)\b`)
@@ -207,8 +195,7 @@ func stripJVM(src []byte) string {
 	return string(out)
 }
 
-// jvmTopLevel is code outside every brace and parenthesis: where top-level
-// declarations are.
+// jvmTopLevel is code outside every brace and parenthesis, where top-level declarations are.
 func jvmTopLevel(code string) string {
 	var b strings.Builder
 	depth := 0
@@ -229,12 +216,10 @@ func jvmTopLevel(code string) string {
 	return b.String()
 }
 
-// jvmIndex is every Java and Kotlin declaration in the project: package ->
-// name -> the files declaring it (one per build variant).
+// jvmIndex is every Java and Kotlin declaration: package -> name -> the files declaring it (one per build variant).
 type jvmIndex map[string]map[string][]string
 
-// jvmPkgKey tells apart the packages of files that don't name one: each
-// folder is its own.
+// jvmPkgKey tells apart the packages of files that don't name one: each folder is its own.
 func jvmPkgKey(pkg, rel string) string {
 	if pkg == "" {
 		return "/" + path.Dir(rel)
@@ -242,10 +227,7 @@ func jvmPkgKey(pkg, rel string) string {
 	return pkg
 }
 
-// resolve is the files an import means: the longest part of it that's a
-// declaration, as com.acme.Foo in com.acme.Foo.Inner or a static import of
-// com.acme.Foo.bar. One ending in .* that isn't of a type's members is a
-// package's: used narrows it to the names a file uses, nil gives every file.
+// resolve is the files an import means, by its longest part that's declared; for a package's .*, only the names in used (nil: all).
 func (x jvmIndex) resolve(spec string, used map[string]bool) []string {
 	base, wild := strings.CutSuffix(spec, ".*")
 	if names, ok := x[base]; wild && ok {
@@ -272,9 +254,9 @@ func (x jvmIndex) resolve(spec string, used map[string]bool) []string {
 	}
 }
 
-// linkJVM adds the Java and Kotlin edges, and returns the index they were
-// found in.
+// linkJVM adds the Java and Kotlin edges, and returns the index they were found in.
 func linkJVM(b *graphBuilder, facts []fileFacts) jvmIndex {
+	// ponytail: names are matched as words, without types, and one only inside a Kotlin string template isn't seen.
 	x := jvmIndex{}
 	for i, f := range facts {
 		if f.jvm == nil {
@@ -314,8 +296,7 @@ func linkJVM(b *graphBuilder, facts []fileFacts) jvmIndex {
 	return x
 }
 
-// jvmReason is why Java or Kotlin file from depends on to: the import that
-// means it, or the names used.
+// jvmReason is why Java or Kotlin file from depends on to: the import that means it, or the names used.
 func jvmReason(x jvmIndex, ff, tf *jvmFacts, to string) string {
 	for _, spec := range ff.imports {
 		if !strings.HasSuffix(spec, ".*") && slices.Contains(x.resolve(spec, ff.uses), to) {
@@ -340,8 +321,7 @@ func jvmReason(x jvmIndex, ff, tf *jvmFacts, to string) string {
 	return "uses " + someOf(names)
 }
 
-// isJVMTest reports a Java or Kotlin test by its name or source set, where
-// those say more than a test/ folder: FooTest.kt, src/androidTest/.
+// isJVMTest reports a test by its name or source set, beyond a test/ folder: FooTest.kt, src/androidTest/.
 func isJVMTest(rel string) bool {
 	stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
 	for _, suffix := range []string{"Test", "Tests", "IT"} {

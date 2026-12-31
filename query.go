@@ -13,9 +13,7 @@ import (
 	"strings"
 )
 
-// sprout deps <file> and sprout dependents <file>: what a file depends on,
-// and what depends on it, each with the reason, following the graph in
-// codegraph.go for as many hops as asked.
+// sprout deps and sprout dependents: what a file depends on, and what depends on it, with the reasons.
 
 type queryHit struct {
 	Path   string `json:"path"`
@@ -36,8 +34,7 @@ type queryResult struct {
 	BlindSpots    []string   `json:"blindSpots,omitempty"` // dependents only: files the graph couldn't fully read
 }
 
-// notInGraph says why rel has no place in the dependency graph, and what to
-// try instead.
+// notInGraph says why rel has no place in the dependency graph, and what to try instead.
 func notInGraph(rel string) string {
 	if langOf(rel) == "" {
 		return rel + " isn't source code Sprout reads (Go, TypeScript/JavaScript, Vue, Svelte, Astro, MDX, Python, Rust, Java, Kotlin). For an overview of the project, try sprout tour"
@@ -45,10 +42,7 @@ func notInGraph(rel string) string {
 	return rel + " isn't in the dependency graph: it's ignored, vendored or very large"
 }
 
-// fileArg resolves the FILE argument of deps, dependents and context to an
-// absolute path, or says what's wrong and returns the exit code: 2 for no
-// file or a folder, 1 for a file that isn't there. parseArgs gives "." when
-// there's no argument, so args tells that apart from a "." typed.
+// fileArg resolves the FILE argument, or says what's wrong; args tells no argument apart from a "." typed, as parseArgs gives "." for both.
 func fileArg(cmd, arg string, args []string, stderr io.Writer) (string, int) {
 	if url, ok := remoteURL(arg); ok && arg != "." {
 		fmt.Fprintf(stderr, "sprout: %s works on a local checkout; clone it first (git clone %s), then run it inside\n", cmd, url)
@@ -77,8 +71,7 @@ func fileArg(cmd, arg string, args []string, stderr io.Writer) (string, int) {
 	return abs, 0
 }
 
-// runQuery runs deps or dependents. root is the project root; "" finds it
-// from the file (the nearest .git above it).
+// runQuery runs deps or dependents. root is the project root, or "" to find it from the file.
 func runQuery(cmd string, args []string, root string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("sprout "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -131,9 +124,7 @@ func runQuery(cmd string, args []string, root string, stdout, stderr io.Writer) 
 	return 0
 }
 
-// follow walks the graph breadth-first from the start files, so each file
-// is reported at its shortest distance, through the first file that
-// reached it. Reasons are left for explain, which re-reads files.
+// follow walks the graph breadth-first from start, so each file is reported at its shortest distance.
 func follow(g *Graph, start []FileID, reverse bool, depth int, noTests bool) []queryHit {
 	next := g.Deps
 	if reverse {
@@ -266,9 +257,7 @@ func gitTop(dir string) string {
 	}
 }
 
-// projectRoot is the nearest directory above the file holding .git, so
-// imports resolve against the whole repository; outside one, the current
-// directory if the file is under it, else the file's own directory.
+// projectRoot is the nearest folder above the file holding .git, else the current one if the file is under it, else the file's own.
 func projectRoot(file string) string {
 	if dir := gitTop(filepath.Dir(file)); dir != "" {
 		return dir

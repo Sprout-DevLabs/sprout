@@ -11,9 +11,7 @@ import (
 	"strings"
 )
 
-// Files that change together. Imports don't show that a schema and the code
-// querying it, or a stylesheet and its markup, belong together; the commits
-// that touched both do.
+// Files that change together: imports don't link a schema to the code querying it, but the commits touching both do.
 
 // togetherHit is a file that usually changed in the same commits as another.
 type togetherHit struct {
@@ -23,9 +21,7 @@ type togetherHit struct {
 	Of      int    `json:"of"`      // out of how many that changed With
 }
 
-// tools/history replays real histories to check these limits, and the rule
-// that at least half the commits are shared: 69% of the files named were in
-// the next commit too. Change one there as well.
+// Checked by tools/history, which has its own copy: 69% of the files named were in the next commit too.
 const (
 	togetherCommits = 1000 // how far back to look
 	togetherMin     = 3    // commits two files must share
@@ -41,9 +37,7 @@ var generatedFiles = map[string]bool{
 
 var changelog = regexp.MustCompile(`(?i)^(?:changelog|changes|history|news|releases)(?:\.\w+)?$`)
 
-// changedTogether are the files under root, other than changed, that were in
-// at least half the commits that touched one of them. It's empty outside a
-// git repository and where history is too short to say.
+// changedTogether are the files in at least half the commits that touched one of changed; empty when history is too short to say.
 func changedTogether(root string, changed []string) []togetherHit {
 	repo, err := openRepo(root)
 	if err != nil || len(changed) == 0 {

@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// Completions and the man page are generated from the flag definitions,
-// so they can't drift from what the binary actually accepts.
+// Completions and the man page are generated from the flag definitions, so they can't drift from the binary.
 
 type flagInfo struct {
 	name, usage string
@@ -36,8 +35,7 @@ func dash(name string) string {
 
 var sortValues = "name size time"
 
-// subcommands and their flags, for completion. TestSubcommandFlagsExist
-// checks every flag listed here against the real command.
+// subcommands and their flags, for completion. TestSubcommandFlagsExist checks them against the real commands.
 type subcommand struct {
 	name, about string
 	flags       []flagInfo

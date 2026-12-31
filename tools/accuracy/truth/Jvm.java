@@ -27,19 +27,7 @@ import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
-/**
- * Ground truth for Java, from javac: every type a file names, in an import or in its code, and the
- * file javac finds it declared in. Dependencies aren't on the class path, so outside types don't
- * resolve; types in the repository do.
- *
- * <p>A type used without being named, as what a chained call returns, isn't counted, as in the
- * other languages: a link is something the file says.
- *
- * <pre>java Jvm.java repo graph.json</pre>
- *
- * <p>prints {rel: {specs, localSpecs, targets, altTargets}}. A class declared in several files, as
- * for several Java versions, means the one javac read first; the others are altTargets.
- */
+/** Ground truth for Java, from javac: every type a file names and the file declaring it; outside types don't resolve. */
 public class Jvm {
   public static void main(String[] args) throws IOException {
     Path repo = Path.of(args[0]).toRealPath();

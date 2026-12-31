@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// graphFor builds a graph of files, tests included: they're in the graph
-// but never count toward "used by", so expectations match --entry and --ai.
+// graphFor builds a graph of files, tests included; tests never count toward "used by".
 func graphFor(t *testing.T, files map[string]string) *Graph {
 	t.Helper()
 	dir := t.TempDir()
@@ -160,9 +159,7 @@ func TestTrimDecl(t *testing.T) {
 	}
 }
 
-// A method declared in one file on a type from another is named in the
-// caller's "uses", as a function would be; methods on the file's own types
-// are covered by the type's name.
+// A method declared on another file's type is named in the caller's "uses"; those on the file's own types are covered by the type.
 func TestGoUsesMethodsOnOtherFilesTypes(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod": "module example.com/app\n",
@@ -185,8 +182,7 @@ func TestGoUsesMethodsOnOtherFilesTypes(t *testing.T) {
 	}
 }
 
-// TestGoLinksMethodsOnOtherFilesTypes: a file that only adds methods to a
-// type declared elsewhere is linked from the files calling them.
+// TestGoLinksMethodsOnOtherFilesTypes: a file that only adds methods to another file's type is linked from its callers.
 func TestGoLinksMethodsOnOtherFilesTypes(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod":       "module ex\n\ngo 1.22\n",
@@ -199,8 +195,7 @@ func TestGoLinksMethodsOnOtherFilesTypes(t *testing.T) {
 	wantDeps(t, g, "unrelated.go")
 }
 
-// TestGoLinksPackageNamesOnly: locals, parameters, fields and a method's
-// own name aren't uses of package-level declarations that share the name.
+// TestGoLinksPackageNamesOnly: locals, parameters, fields and a method's own name aren't uses of declarations sharing the name.
 func TestGoLinksPackageNamesOnly(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod":  "module ex\n\ngo 1.22\n",
@@ -213,10 +208,7 @@ func TestGoLinksPackageNamesOnly(t *testing.T) {
 	wantDeps(t, g, "uses.go", "main.go")
 }
 
-// TestGoLinksMethodsAcrossPackages: a file of methods on a type declared
-// elsewhere is linked from the other packages calling them, an external
-// test among them, and from the type's file, for code that gets a value of
-// the type without importing its package.
+// TestGoLinksMethodsAcrossPackages: a file of methods on another file's type is linked from other packages calling them, and that file.
 func TestGoLinksMethodsAcrossPackages(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod":             "module ex\n\ngo 1.22\n",
@@ -242,8 +234,7 @@ func TestGoLinksMethodsAcrossPackages(t *testing.T) {
 	}
 }
 
-// TestGoLinksBrokenFiles: a Go file that doesn't parse, as in the middle of
-// an edit, keeps the links of what does.
+// TestGoLinksBrokenFiles: a Go file that doesn't parse, as in the middle of an edit, keeps the links of what does.
 func TestGoLinksBrokenFiles(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod": "module ex\n\ngo 1.22\n",
@@ -256,8 +247,7 @@ func TestGoLinksBrokenFiles(t *testing.T) {
 	wantDeps(t, g, "a.go", "b.go")
 }
 
-// TestGoLinksEveryBuildVariant: a name declared once per platform links
-// every file declaring it, in its package and from importers.
+// TestGoLinksEveryBuildVariant: a name declared once per platform links every file declaring it.
 func TestGoLinksEveryBuildVariant(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod":            "module ex\n\ngo 1.22\n",

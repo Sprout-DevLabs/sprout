@@ -1,22 +1,4 @@
-// Ground truth for Kotlin. Kotlin's compiler can't analyze a project without
-// its dependencies, so files are parsed with the tree-sitter grammar, and
-// names resolved by the language's scoping rules, innermost first: local
-// names and members, imports by name, the file's own package, then imports
-// ending in .*.
-//
-//   node kt.mjs <repo> <graph.json>   (prints {rel: {specs, localSpecs, targets, altTargets}})
-//
-// Some names need types to resolve. Files they could mean are altTargets,
-// accepted but not required:
-//
-// - After a dot, x.second() is a member of x or an extension in scope.
-// - A function or property named on its own may belong to an implicit
-//   receiver: a supertype, an extension's receiver, a lambda's.
-// - When the file declares a function itself, another file's may be an
-//   overload of it.
-//
-// Files the grammar can't parse aren't scored, and links to them are
-// altTargets.
+// Ground truth for Kotlin (see ../README.md): node kt.mjs <repo> <graph.json> prints {rel: {specs, localSpecs, targets, altTargets}}.
 
 import { Language, Parser } from 'web-tree-sitter';
 import fs from 'node:fs';
@@ -34,8 +16,7 @@ const kid = (n, ...types) => kids(n, ...types)[0];
 const text = (n) => n.text.replace(/`/g, '');
 const TYPES = ['class_declaration', 'object_declaration', 'type_alias'];
 
-// What files declare outside any class: package -> name -> [{rel, ext}],
-// where ext is an extension, as in fun String.name().
+// What files declare outside any class: package -> name -> [{rel, ext}], where ext is an extension, as in fun String.name().
 const packages = new Map();
 function declare(pkg, name, rel, ext = false) {
   if (!packages.has(pkg)) packages.set(pkg, new Map());
@@ -48,8 +29,7 @@ const isReceiver = (c) => /_type$/.test(c.type);
 const parsed = [];
 const broken = new Set();
 for (const f of files) {
-  // The grammar reads an annotated "annotation class X" as an expression;
-  // without the first word it's a class like any other.
+  // The grammar reads an annotated "annotation class X" as an expression; without the first word it's a class.
   const src = fs.readFileSync(path.join(repo, f.rel), 'utf8').replace(/\bannotation(?=\s+class\b)/g, ' '.repeat(10));
   const stem = path.basename(f.rel, path.extname(f.rel));
   if (f.lang === 'java') { // its public class has the file's name
@@ -183,8 +163,7 @@ function opens(n) {
     'catch_block', 'type_alias'].includes(n.type);
 }
 
-// The names a scope declares for what's inside it: parameters, type
-// parameters, locals and members, but not those of the scopes within it.
+// The names a scope declares for what's inside it, but not those of the scopes within it.
 function declaredIn(n) {
   const names = [];
   const visit = (c) => {
@@ -201,8 +180,7 @@ function declaredIn(n) {
   return names;
 }
 
-// Whether an identifier is the name being declared, or a label, rather than
-// a use: also a named argument, as sink in write(sink = out).
+// Whether an identifier is a name being declared, a label or a named argument (write(sink = out)), rather than a use.
 function isDeclared(n) {
   const p = n.parent;
   if (p.type === 'value_argument') return p.namedChildCount > 1 && p.namedChildren[0].id === n.id;

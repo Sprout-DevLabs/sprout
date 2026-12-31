@@ -12,17 +12,7 @@ import (
 	"strings"
 )
 
-// sprout check: the imports a project forbids. Rules live in .sproutrules
-// at the project root, one per line:
-//
-//	# the web app never reaches the database directly
-//	web/ -> db/
-//	**/*.tsx -> server/**
-//
-// Each side is a glob on paths from the root: * stays within a folder, **
-// crosses folders, and a trailing slash means everything under the folder.
-// A file matching the left that depends on a file matching the right breaks
-// the rule. Tests are left out of the left side: they ship nowhere.
+// sprout check: the imports a project forbids, as "web/ -> db/" lines in .sproutrules. Tests are exempt on the left: they ship nowhere.
 
 type checkRule struct {
 	Line     int    `json:"line"`
@@ -140,8 +130,7 @@ func readRules(p string) ([]checkRule, error) {
 	return rules, nil
 }
 
-// rulePattern compiles one side of a rule: a glob on the path from the
-// root, with a trailing slash for everything under a folder.
+// rulePattern compiles one side of a rule: a glob from the root (* within a folder, ** across), or a folder with a trailing slash.
 func rulePattern(glob string) *regexp.Regexp {
 	glob = strings.TrimPrefix(glob, "/")
 	if strings.HasSuffix(glob, "/") {
@@ -150,8 +139,7 @@ func rulePattern(glob string) *regexp.Regexp {
 	return regexp.MustCompile("^" + globRegexp(glob) + "$") // globRegexp quotes everything it doesn't translate
 }
 
-// checkGraph finds every edge breaking a rule, from the non-test files in
-// only (nil for all).
+// checkGraph finds every edge breaking a rule, from the non-test files in only (nil for all).
 func checkGraph(g *Graph, rules []checkRule, only map[string]bool) checkResult {
 	res := checkResult{SchemaVersion: 1, Command: "check", Violations: []violation{}}
 	to := make([][]bool, len(rules)) // to[r][id]: file id matches rule r's right side
@@ -182,8 +170,7 @@ func checkGraph(g *Graph, rules []checkRule, only map[string]bool) checkResult {
 	return res
 }
 
-// ruleTargets marks the files matching rule's right side; matched is
-// whether both sides match a file.
+// ruleTargets marks the files matching rule's right side; matched is whether both sides match a file.
 func ruleTargets(g *Graph, rule checkRule) (to []bool, matched bool) {
 	to = make([]bool, len(g.Files))
 	from, target := false, false

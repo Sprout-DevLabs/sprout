@@ -11,14 +11,9 @@ import (
 	"strings"
 )
 
-// TypeScript and JavaScript resolution beyond relative paths: tsconfig or
-// jsconfig "paths" and "baseUrl" (following "extends"), and packages of the
-// same repository, found by their package.json "name", "exports" and "main".
-// Everything is read once, before parsing, and is read-only after.
+// TypeScript and JavaScript resolution beyond relative paths: tsconfig paths and the repository's own packages, read once before parsing.
 
-// jsImports lists the module specifiers in a JS or TS file. Comments are
-// skipped and statements may span lines, so a commented-out import isn't a
-// dependency and a multi-line `import {\n a,\n b\n} from './x'` is.
+// jsImports lists the module specifiers in a JS or TS file, skipping comments and reading multi-line statements.
 func jsImports(src []byte) []string {
 	code := stripJSComments(src)
 	var specs []string
@@ -39,12 +34,7 @@ var (
 	jsPlainName = regexp.MustCompile(`^[\w$]+$`)
 )
 
-// jsNamesUsed are the names a file uses from what specs import: createUser
-// for import { createUser as make } from "./users", "default" for a default
-// import, and X for u.X after import * as u. They're the names in the other
-// file. It's nil when they can't be told, as when u is passed along whole;
-// an import only run for its effects uses none, which is empty, not nil.
-// code is src's JavaScript; src may use a namespace in its markup too.
+// jsNamesUsed are the names used from specs, as the other file has them: empty for a bare import, nil when they can't be told.
 func jsNamesUsed(code, src []byte, specs []string) []string {
 	code = stripJSComments(code)
 	for _, spec := range specs { // "./users" isn't a use of users
@@ -65,8 +55,7 @@ func jsNamesUsed(code, src []byte, specs []string) []string {
 	}
 	namespaces := 0
 	namespace := func(name string) {
-		// A name in another script, or not one at all; or more of them than
-		// real files have, as each means another look through src.
+		// A name in another script, not one at all, or more than real files have: each means another look through src.
 		if namespaces++; namespaces > 20 || !jsPlainName.MatchString(name) {
 			known = false
 			return
@@ -128,11 +117,9 @@ func jsNamesUsed(code, src []byte, specs []string) []string {
 	return slices.Compact(names)
 }
 
-// stripJSComments blanks // and /* */ comments, and the text of template
-// literals, which can hold code written elsewhere, like a test's fixture,
-// but never this file's own imports. Strings stay, and every newline stays in place.
-// ponytail: a ${} expression is blanked too; a dynamic import() inside one is lost.
+// stripJSComments blanks comments and template literal text, which can hold a fixture's code; strings and newlines stay.
 func stripJSComments(src []byte) []byte {
+	// ponytail: a ${} expression is blanked too, so a dynamic import() inside one is lost.
 	out := make([]byte, len(src))
 	copy(out, src)
 	for i := 0; i < len(out); i++ {
@@ -154,9 +141,7 @@ func stripJSComments(src []byte) []byte {
 	return out
 }
 
-// regexAt reports whether the / at i opens a regular expression rather than
-// divides or closes a JSX tag, from what comes before it: an operator, an
-// arrow, an opening bracket or a keyword.
+// regexAt reports whether the / at i opens a regular expression, rather than divides or closes a JSX tag, from what precedes it.
 func regexAt(code []byte, i int) bool {
 	before := bytes.TrimRight(code[max(0, i-64):i], " \t\r\n")
 	if len(before) == 0 {
@@ -170,9 +155,7 @@ func regexAt(code []byte, i int) bool {
 
 var regexKeyword = regexp.MustCompile(`(?:^|[^\w$.])(?:return|typeof|case|in|of|do|else|void|await|yield)$`)
 
-// skipRegex moves past the regular expression opening at i, and returns
-// where it closes: quotes inside it open no string. If it doesn't close on
-// its line it wasn't one, and i is returned.
+// skipRegex returns where the regular expression at i closes, or i if it doesn't close on its line and so wasn't one.
 func skipRegex(code []byte, i int) int {
 	class := false // inside [...], a / is itself
 	for j := i + 1; j < len(code) && code[j] != '\n'; j++ {
@@ -190,8 +173,7 @@ func skipRegex(code []byte, i int) int {
 	return i
 }
 
-// skipLiteral moves past the string or template literal opening at i, and
-// returns where it closes. A template's text is blanked.
+// skipLiteral returns where the string or template literal at i closes. A template's text is blanked.
 func skipLiteral(out []byte, i int) int {
 	c := out[i]
 	for i++; i < len(out) && out[i] != c; i++ {
@@ -207,8 +189,7 @@ func skipLiteral(out []byte, i int) int {
 	return i
 }
 
-// blankUntil blanks from i up to where end holds, newlines kept, and
-// returns that index.
+// blankUntil blanks from i up to where end holds, newlines kept, and returns that index.
 func blankUntil(out []byte, i int, end func(int) bool) int {
 	for ; i < len(out) && !end(i); i++ {
 		if out[i] != '\n' {
@@ -227,13 +208,9 @@ func isComponent(name string) bool {
 	return false
 }
 
-// componentScript is the JavaScript or TypeScript in a Vue, Svelte, Astro or
-// MDX file: its <script> blocks, Astro's frontmatter, or MDX's import and
-// export statements, with every other byte
-// blanked so markup and HTML comments aren't read as code. A script's src is
-// added as an import. Other files are returned as they are.
-// ponytail: an import() in markup, like Svelte's {#await import("./x")}, is lost.
+// componentScript is the script in a Vue, Svelte, Astro or MDX file, all else blanked; other files are returned as they are.
 func componentScript(name string, src []byte) []byte {
+	// ponytail: an import() in markup, like Svelte's {#await import("./x")}, is lost.
 	if !isComponent(name) {
 		return src
 	}
@@ -286,9 +263,7 @@ func componentScript(name string, src []byte) []byte {
 	return out
 }
 
-// mdxStatements copies src's import and export statements to out, which is
-// src blanked. In MDX they start a paragraph and run to the next blank line;
-// in a fenced code block they're an example.
+// mdxStatements copies src's imports and exports to out: they start a paragraph, and in a code block they're an example.
 func mdxStatements(out, src []byte) {
 	fence, code, after := "", false, true // after: a blank line or the start came before
 	for at := 0; at < len(src); {
@@ -329,8 +304,7 @@ var (
 	scriptSrc        = regexp.MustCompile(`(?i)\ssrc\s*=\s*["']([^"'\s]+)["']`)
 )
 
-// tagEnd returns where the tag whose attributes start at i ends, past its >.
-// A > inside quotes or an Astro {expression} doesn't end it.
+// tagEnd returns where the tag whose attributes start at i ends; a > inside quotes or an Astro {expression} doesn't end it.
 func tagEnd(src []byte, i int) int {
 	depth := 0
 	for ; i < len(src); i++ {
@@ -387,8 +361,7 @@ type rawTSConfig struct {
 
 var trailingComma = regexp.MustCompile(`,(\s*[}\]])`)
 
-// readJSONC reads JSON that may have comments and trailing commas, as
-// tsconfig files do.
+// readJSONC reads JSON that may have comments and trailing commas, as tsconfig files do.
 func readJSONC(file string, v any) bool {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -398,8 +371,7 @@ func readJSONC(file string, v any) bool {
 	return json.Unmarshal(data, v) == nil
 }
 
-// loadJSProject reads every tsconfig.json, jsconfig.json and package.json
-// in the tree. fsPath maps a relative path to its filesystem path.
+// loadJSProject reads every tsconfig.json, jsconfig.json and package.json; fsPath maps a relative path to its place on disk.
 func loadJSProject(configs, manifests []string, fsPath func(rel string) string) *jsProject {
 	p := &jsProject{configs: map[string]*jsConfig{}, packages: map[string]*jsPackage{}, imports: map[string]any{}}
 	for _, rel := range manifests {
@@ -456,8 +428,7 @@ func loadJSProject(configs, manifests []string, fsPath func(rel string) string) 
 	return p
 }
 
-// effective applies a config's extends chain: what it sets overrides what it
-// inherits, and inherited settings stay relative to the file that set them.
+// effective applies a config's extends chain; inherited settings stay relative to the file that set them.
 func (p *jsProject) effective(rel string, read func(string) *rawTSConfig, seen map[string]bool) *jsConfig {
 	if seen[rel] {
 		return nil
@@ -507,8 +478,7 @@ func (p *jsProject) effective(rel string, read func(string) *rawTSConfig, seen m
 	return out
 }
 
-// configFile finds the file an "extends" names: a path, or a file in a
-// package of this repository.
+// configFile finds the file an "extends" names: a path, or a file in a package of this repository.
 func (p *jsProject) configFile(dir, ext string) string {
 	withJSON := func(f string) string {
 		if !strings.HasSuffix(f, ".json") {
@@ -543,8 +513,7 @@ func (p *jsProject) configFor(dir string) *jsConfig {
 	}
 }
 
-// resolveBare resolves a specifier that isn't a relative path: through the
-// nearest config's paths, then a package of this repository, then baseUrl.
+// resolveBare resolves a non-relative specifier: the nearest config's paths, then the repository's packages, then baseUrl.
 func (r resolver) resolveBare(from, spec string) []string {
 	p := r.js
 	if p == nil {
@@ -584,10 +553,7 @@ func (r resolver) resolveBare(from, spec string) []string {
 	return r.frameworkAlias(from, spec)
 }
 
-// frameworkAlias resolves the aliases SvelteKit, Nuxt and Vite projects use
-// without a tsconfig in the repository saying so: SvelteKit and Nuxt
-// generate one, Vite has its own config. None can be a package's name, so a
-// file found this way is the one meant.
+// frameworkAlias resolves the aliases SvelteKit, Nuxt and Vite define outside tsconfig. None can be a package's name.
 func (r resolver) frameworkAlias(from, spec string) []string {
 	var dirs []string
 	alias, rest, _ := strings.Cut(spec, "/")
@@ -616,9 +582,7 @@ func (r resolver) frameworkAlias(from, spec string) []string {
 	}
 }
 
-// subpathImport resolves "#name" through the "imports" of the nearest
-// package.json above from, as Node does: a "./" target is a file of that
-// package, anything else a package, which may be one of this repository.
+// subpathImport resolves "#name" through the nearest package.json's "imports", as Node does.
 func (r resolver) subpathImport(from, spec string) []string {
 	if r.js == nil {
 		return nil
@@ -647,8 +611,7 @@ func (r resolver) subpathImport(from, spec string) []string {
 	}
 }
 
-// subpathTargets are the paths m maps sub to, in order: its own key, else
-// the matching pattern with the longest prefix, as Node picks.
+// subpathTargets are the paths m maps sub to: its own key, else the longest matching pattern, as Node picks.
 func subpathTargets(m map[string]any, sub string) []string {
 	if v, ok := m[sub]; ok {
 		return leaves(v, "")
@@ -665,8 +628,7 @@ func subpathTargets(m map[string]any, sub string) []string {
 	return leaves(m[best], star)
 }
 
-// matchPattern matches spec against a paths pattern with at most one *,
-// returning what the * stood for.
+// matchPattern matches spec against a pattern with at most one *, returning what the * stood for.
 func matchPattern(pattern, spec string) (string, bool) {
 	pre, post, wild := strings.Cut(pattern, "*")
 	if !wild {
@@ -678,9 +640,7 @@ func matchPattern(pattern, spec string) (string, bool) {
 	return "", false
 }
 
-// packageFile resolves a subpath ("." or "./button") of a package in the
-// repository: its exports map if it has one, else its entry fields and
-// the usual index files.
+// packageFile resolves a subpath ("." or "./button") of a package here: its exports, else its entry fields and index files.
 func (r resolver) packageFile(pkg *jsPackage, sub string) (string, bool) {
 	try := func(targets []string) (string, bool) {
 		for _, t := range targets {
@@ -712,8 +672,7 @@ func hasSubpathKeys(m map[string]any) bool {
 	return false
 }
 
-// leaves lists the paths in an exports value, in order: a string, an array,
-// or a map of conditions, with * replaced.
+// leaves lists the paths in an exports value (a string, an array or a map of conditions), with * replaced.
 func leaves(v any, star string) []string {
 	switch x := v.(type) {
 	case string:
@@ -756,8 +715,7 @@ func leaves(v any, star string) []string {
 
 var jsExts = []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts"}
 
-// probeJS finds the source file a module path means: the path itself, with
-// an extension added, as a directory's index, or a .js written for a .ts.
+// probeJS finds the file a module path means: itself, with an extension, a directory's index, or a .js written for a .ts.
 func (r resolver) probeJS(base string) (string, bool) {
 	base = path.Clean(base)
 	if r.exists[base] {

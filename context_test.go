@@ -69,8 +69,7 @@ func TestContextJSON(t *testing.T) {
 	}
 }
 
-// Only the declarations a TypeScript file imports, under the names they have
-// where they're declared, not every one whose name turns up in it.
+// Only the declarations a TypeScript file imports, by their original names, not every one whose name turns up in it.
 func TestContextTypeScriptNames(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "package.json", "{}")

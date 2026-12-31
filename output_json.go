@@ -10,20 +10,10 @@ import (
 	"unicode/utf8"
 )
 
-// jsonSchemaVersion is bumped on any breaking change to the --json shape.
-// Adding fields is not breaking.
+// jsonSchemaVersion is bumped on any breaking change to the --json shape. Adding fields is not breaking.
 const jsonSchemaVersion = 1
 
-// The --json output is written by a small streaming writer instead of
-// encoding/json. Each node used to marshal itself with json.Marshal, which
-// built a temporary buffer per node that its parent then copied, and the
-// encoder then re-indented the whole document: on llvm-project (185k files)
-// that was ~1.2 GB of allocation. The writer below encodes every value once,
-// straight into one reusable buffer.
-//
-// It produces byte-for-byte what encoding/json produced (same field order,
-// omitempty rules, sorted map keys, string escaping, and Encoder.SetIndent
-// layout); output_json_compat_test.go checks that against encoding/json itself.
+// A streaming writer matching encoding/json byte for byte (output_json_compat_test.go), which used ~1.2 GB on llvm-project.
 
 type jsonWriter struct {
 	w      io.Writer
@@ -38,8 +28,7 @@ func newJSONWriter(w io.Writer, indent bool) *jsonWriter {
 	return &jsonWriter{w: w, buf: make([]byte, 0, 64<<10), indent: indent}
 }
 
-// flushIfFull hands full chunks to the underlying writer, so memory use
-// stays flat however large the tree is.
+// flushIfFull hands full chunks to the writer, so memory use stays flat however large the tree is.
 func (j *jsonWriter) flushIfFull() {
 	if len(j.buf) >= 32<<10 {
 		j.flush()
@@ -100,8 +89,7 @@ func (j *jsonWriter) str(k, v string)       { j.key(k); j.buf = appendJSONString
 func (j *jsonWriter) int(k string, v int64) { j.key(k); j.buf = strconv.AppendInt(j.buf, v, 10) }
 func (j *jsonWriter) bool(k string, v bool) { j.key(k); j.buf = strconv.AppendBool(j.buf, v) }
 
-// node writes one tree node and its children, with the fields, order and
-// omitempty behaviour of the original struct-based encoding.
+// node writes one tree node and its children, with the original encoding's fields, order and omitempty.
 func (j *jsonWriter) node(n *Node) {
 	j.open('{')
 	j.str("name", n.Name)
@@ -165,8 +153,7 @@ func (n *Node) MarshalJSON() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// WriteJSON writes the --json report: compact by default, indented with
-// pretty.
+// WriteJSON writes the --json report: compact by default, indented with pretty.
 func WriteJSON(w io.Writer, t *Tree, path string, pretty bool) error {
 	s := &Stats{Languages: map[string]int{}}
 	collectStats(t.Root, s)
@@ -221,10 +208,7 @@ func WriteJSON(w io.Writer, t *Tree, path string, pretty bool) error {
 	return j.flush()
 }
 
-// appendJSONString appends s as a JSON string, escaped exactly as
-// encoding/json does by default: \" \\ \b \f \n \r \t, other control
-// characters and the HTML-sensitive < > & as \u00XX, invalid UTF-8 as
-// �, and U+2028/U+2029 as  / .
+// appendJSONString appends s as a JSON string, escaped exactly as encoding/json does by default.
 func appendJSONString(dst []byte, s string) []byte {
 	const hex = "0123456789abcdef"
 	dst = append(dst, '"')

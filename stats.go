@@ -1,10 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -16,8 +17,7 @@ type Stats struct {
 	Languages   map[string]int
 }
 
-// languageNames maps file extensions to a human-readable language label.
-// Extensions not listed here fall back to their uppercased form (e.g. .jsonl -> JSONL).
+// languageNames maps file extensions to language labels. Others fall back to uppercase (.jsonl -> JSONL).
 var languageNames = map[string]string{
 	".go":     "Go",
 	".py":     "Python",
@@ -152,12 +152,7 @@ func PrintStats(w io.Writer, t *Tree, path string, si bool) {
 	for name, count := range s.Languages {
 		langs = append(langs, langCount{name, count})
 	}
-	sort.Slice(langs, func(i, j int) bool {
-		if langs[i].Count != langs[j].Count {
-			return langs[i].Count > langs[j].Count
-		}
-		return langs[i].Name < langs[j].Name
-	})
+	slices.SortFunc(langs, func(a, b langCount) int { return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Name, b.Name)) })
 
 	fmt.Fprintln(w, "Languages:")
 	for _, l := range langs {

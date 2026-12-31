@@ -10,9 +10,7 @@ type readingStep struct {
 	rel, why string
 }
 
-// readingOrder suggests where to start in an unfamiliar codebase: what the
-// project is, where execution starts, then the code everything else
-// depends on, most used first.
+// readingOrder suggests where to start: what the project is, where it starts, then its most used code.
 func readingOrder(root string, t *Tree, g *Graph, limit int) []readingStep {
 	var steps []readingStep
 	seen := map[string]bool{}
@@ -52,8 +50,7 @@ func printReadingOrder(w io.Writer, name string, steps []readingStep) {
 	}
 }
 
-// writeKeyFiles lists the most imported files with their declarations,
-// spending at most budget tokens.
+// writeKeyFiles lists the most imported files with their declarations, in at most budget tokens.
 func writeKeyFiles(b *strings.Builder, g *Graph, ranked []FileID, budget int) {
 	const maxSymbols = 8
 	head := "\n## key files (most used first)\n"

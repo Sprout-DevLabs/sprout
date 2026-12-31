@@ -25,8 +25,7 @@ func chdir(t *testing.T, dir string) {
 	t.Cleanup(func() { os.Chdir(wd) })
 }
 
-// impactRepo is queryRepo (c -> b -> a, with b_test) as a git repository
-// with everything committed.
+// impactRepo is queryRepo (c -> b -> a, with b_test) as a git repository with everything committed.
 func impactRepo(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -151,8 +150,7 @@ func TestImpactListsRunnableTests(t *testing.T) {
 	}
 }
 
-// Python and JS/TS tests get their project's runner, run from the project's
-// folder; tests with no recognisable runner are just listed.
+// Python and JS/TS tests get their project's runner, run from its folder; without a recognisable one they're just listed.
 func TestImpactTestCommands(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "backend/pyproject.toml", "[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n")
@@ -194,8 +192,7 @@ func TestImpactTestCommands(t *testing.T) {
 	}
 }
 
-// Runners built into node, tsx and bun are named only by package.json's
-// scripts; nothing else in a script reaches the command.
+// Runners built into node, tsx and bun are named only by package.json's scripts; nothing else in a script reaches the command.
 func TestBuiltinRunner(t *testing.T) {
 	for script, want := range map[string]string{
 		"node --test scripts/*.test.mjs":                    "node --test",
@@ -248,10 +245,7 @@ func TestImpactSymbolThroughInit(t *testing.T) {
 	}
 }
 
-// Rust integration tests, the files right in a crate's tests/ folder, are
-// cargo test targets: each crate gets its own command, run from the crate.
-// Helpers under tests/ aren't targets, and with autotests = false only the
-// [[test]] targets Cargo.toml declares are, by their declared names.
+// Files right in a crate's tests/ are cargo test targets, run per crate; with autotests = false only declared [[test]] targets are.
 func TestImpactCargoTestCommands(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")
@@ -299,8 +293,7 @@ func TestImpactCargoTestCommands(t *testing.T) {
 	}
 }
 
-// Test paths come from the repository. A command line is only offered when
-// every path is safe unquoted in any shell; otherwise the tests are listed.
+// Test paths come from the repository: a command is only offered when every path is safe unquoted in any shell.
 func TestCommandLineSafety(t *testing.T) {
 	safe := testCmd{Dir: "backend", Argv: []string{"python", "-m", "pytest", "tests/test_a.py"}, runner: 3}
 	if lines, ok := commandLine(safe, false); !ok || !reflect.DeepEqual(lines, []string{"in backend/:", "  python -m pytest tests/test_a.py"}) {
@@ -345,8 +338,7 @@ func TestCommandLineSafety(t *testing.T) {
 	}
 }
 
-// With nothing uncommitted, impact suggests --diff against the branch the
-// repository actually uses.
+// With nothing uncommitted, impact suggests --diff against the branch the repository actually uses.
 func TestImpactCleanTreeHint(t *testing.T) {
 	dir := impactRepo(t)
 	chdir(t, dir)
@@ -359,8 +351,7 @@ func TestImpactCleanTreeHint(t *testing.T) {
 	}
 }
 
-// TestProjectGraphCache: the graph is reused while nothing changes, and
-// rebuilt once a file is edited or added.
+// TestProjectGraphCache: the graph is reused while nothing changes, and rebuilt once a file is edited or added.
 func TestProjectGraphCache(t *testing.T) {
 	dir := queryRepo(t)
 	g1, _ := projectGraph(dir, false)
@@ -384,8 +375,7 @@ func TestProjectGraphCache(t *testing.T) {
 	}
 }
 
-// TestImpactNarrowsGoTests: within one package, only the tests that reach
-// the change, function by function, and with --symbol only what uses it.
+// TestImpactNarrowsGoTests: within a package, only the tests that reach the change, and with --symbol only what uses it.
 func TestImpactNarrowsGoTests(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "go.mod", "module ex\n\ngo 1.22\n")
@@ -415,8 +405,7 @@ func TestImpactNarrowsGoTests(t *testing.T) {
 	}
 }
 
-// TestImpactPytestFixturesAndSymbol: tests reach code through conftest.py's
-// fixtures without importing it, and --symbol works outside Go by mention.
+// TestImpactPytestFixturesAndSymbol: tests reach conftest.py's fixtures without an import, and --symbol works outside Go.
 func TestImpactPytestFixturesAndSymbol(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "pyproject.toml", "[tool.pytest.ini_options]\n")
@@ -445,8 +434,7 @@ func TestImpactPytestFixturesAndSymbol(t *testing.T) {
 	}
 }
 
-// TestImpactSymbolAcrossPackages: --symbol reaches other packages through
-// method calls too, which name no package, and narrows their tests.
+// TestImpactSymbolAcrossPackages: --symbol reaches other packages through method calls too, and narrows their tests.
 func TestImpactSymbolAcrossPackages(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "go.mod", "module ex\n\ngo 1.22\n")
@@ -467,9 +455,7 @@ func TestImpactSymbolAcrossPackages(t *testing.T) {
 	}
 }
 
-// TestImpactCommitEdges: a first commit has changes too, an unknown commit
-// is named as typed, and a shallow clone missing the parent is an error
-// rather than "nothing changed".
+// TestImpactCommitEdges: a first commit has changes, an unknown one is named as typed, and a missing parent is an error.
 func TestImpactCommitEdges(t *testing.T) {
 	dir := impactRepo(t) // one commit
 	chdir(t, dir)
@@ -494,10 +480,7 @@ func TestImpactCommitEdges(t *testing.T) {
 	}
 }
 
-// TestImpactSymbolMethodsByType: a method call on a receiver, parameter or
-// local of a known type reaches only that type's method; an untyped one
-// still reaches any method of that name. Callers in the symbol's own file
-// count, and a package left whole says how many of its tests reach.
+// TestImpactSymbolMethodsByType: a call on a known type reaches only that type's method; an untyped one reaches any of that name.
 func TestImpactSymbolMethodsByType(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "go.mod", "module ex\n\ngo 1.22\n")
@@ -526,9 +509,7 @@ func TestImpactSymbolMethodsByType(t *testing.T) {
 	}
 }
 
-// TestImpactNarrowingIsSafe: go test -run never leaves out a test that can
-// reach the change without naming it: an external test package's, one that
-// calls a method through an interface, or one relying on init.
+// TestImpactNarrowingIsSafe: -run never leaves out a test that reaches the change unnamed: by package, interface or init.
 func TestImpactNarrowingIsSafe(t *testing.T) {
 	const idle = "func TestX(t *testing.T) {}\n\nfunc TestY(t *testing.T) {}\n\nfunc TestZ(t *testing.T) {}\n"
 	for name, c := range map[string]struct {
@@ -586,8 +567,7 @@ func TestImpactNarrowingIsSafe(t *testing.T) {
 	}
 }
 
-// TestImpactDeletedFiles: deleting or renaming a file affects what still
-// depends on it, however git is asked what changed.
+// TestImpactDeletedFiles: deleting or renaming a file affects what still depends on it, however git is asked.
 func TestImpactDeletedFiles(t *testing.T) {
 	dir := setupGitRepo(t)
 	write(t, dir, "package.json", `{"devDependencies": {"vitest": "^3"}}`)
@@ -626,8 +606,7 @@ func TestImpactDeletedFiles(t *testing.T) {
 	want("renamed", nil, append(js, "  web/c.ts\n")...)
 	git(t, dir, "reset", "-q", "--hard")
 
-	// Go links through names, so what the file declared comes from git. A
-	// package that lost a file is tested whole, even where only Two changed.
+	// Go links through names, so git says what the file declared. A package that lost a file is tested whole.
 	os.Remove(filepath.Join(dir, "p/gone.go"))
 	os.Remove(filepath.Join(dir, "old.md"))
 	want("Go", nil, "p/gone.go (deleted or renamed)", "p/stay.go  uses Gone", "  go test ./p\n", "Deleted, not traced: old.md")
@@ -639,9 +618,7 @@ func TestImpactDeletedFiles(t *testing.T) {
 	}
 }
 
-// TestImpactRustInlineTests: tests inside a crate's own files count, the
-// changed file's and those of the files it affects, and run with the
-// crate's whole cargo test.
+// TestImpactRustInlineTests: tests inside a crate's own files count, and run with the crate's whole cargo test.
 func TestImpactRustInlineTests(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")

@@ -49,8 +49,7 @@ import {gen} from './generated';
 	}
 }
 
-// Vue, Svelte and Astro files import from their scripts only: not from
-// markup, HTML comments or styles.
+// Vue, Svelte and Astro files import from their scripts only: not from markup, HTML comments or styles.
 func TestComponentImports(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"a.ts": "", "b.ts": "", "c.ts": "", "d.ts": "", "e.ts": "", "no.ts": "",
@@ -75,8 +74,7 @@ func TestComponentImports(t *testing.T) {
 	}
 }
 
-// MDX imports where MDX does: in statements that start a paragraph, not in
-// prose or in code blocks. A page isn't code that uses what it shows.
+// MDX imports only in statements that start a paragraph, not in prose or code blocks. A page isn't code that uses what it shows.
 func TestMDXImports(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"a.ts": "", "b.ts": "", "c.ts": "", "d.ts": "", "no.ts": "",
@@ -89,8 +87,7 @@ func TestMDXImports(t *testing.T) {
 	}
 }
 
-// SvelteKit, Nuxt and Vite aliases work without a tsconfig, from the
-// nearest package.json, and only for files that exist.
+// SvelteKit, Nuxt and Vite aliases work without a tsconfig, and only for files that exist.
 func TestFrameworkAliases(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"kit/package.json":            "{}",
@@ -179,9 +176,7 @@ import {kit} from '@acme/ui-kit';
 		"packages/api/src/index.ts", "packages/util/lib/main.js", "packages/ui-kit/index.ts")
 }
 
-// TestJSSubpathImports: #specifiers resolve through the "imports" of the
-// nearest package.json, named or not: exact keys, the longest pattern, and
-// targets that are packages of the repository.
+// TestJSSubpathImports: #specifiers resolve through the nearest package.json's "imports": exact keys, then the longest pattern.
 func TestJSSubpathImports(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"package.json": `{"imports": {"#db": "./src/db/index.ts", "#utils/*": "./src/utils/*.ts",
@@ -203,9 +198,7 @@ import {gone} from '#missing';
 	wantDeps(t, g, "packages/ui/lib/inner.ts")
 }
 
-// TestJSImportsAfterRegex: a quote or backtick in a regular expression
-// opens no string, so it doesn't hide the imports after it; a / that
-// divides or closes a JSX tag opens no regular expression.
+// TestJSImportsAfterRegex: a quote in a regular expression opens no string, and a / that divides or closes a tag opens no regex.
 func TestJSImportsAfterRegex(t *testing.T) {
 	for _, before := range []string{
 		"const r = /`/;",

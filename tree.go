@@ -55,9 +55,7 @@ type Tree struct {
 	Dir string // filesystem path the tree was walked from; "" for --diff trees
 }
 
-// FSPath is where n lives on disk, or "" for nodes that aren't on disk.
-// Nodes store only their relative path: rebuilding the full one on demand
-// saves an allocation and ~90 bytes per node on large repositories.
+// FSPath is where n lives on disk, or "". It's rebuilt on demand, saving ~90 bytes per node on large repositories.
 func (t *Tree) FSPath(n *Node) string {
 	if t.Dir == "" || n.Missing {
 		return ""
@@ -77,13 +75,7 @@ type walker struct {
 	slots   chan struct{} // goroutines free to fill a directory; when none are, the walk continues inline
 }
 
-// BuildTree walks root according to opts and returns the resulting tree.
-// It's the single traversal every output mode builds on.
-//
-// Ignore rules: inside a git work tree, .gitignore is the source of truth
-// (asked of git itself, so every gitignore feature is honoured). Outside git,
-// a built-in list of common build/dependency directories is used instead.
-// A .sproutignore in root and --ignore patterns apply on top of either.
+// BuildTree is the one walk every output mode builds on. Git decides what's ignored, or a built-in list outside a repository.
 func BuildTree(root string, opts Options) (*Tree, error) {
 	info, err := os.Stat(root)
 	if err != nil {
@@ -127,10 +119,7 @@ func (w *walker) hides(rel, name string, isDir bool) bool {
 		(!isDir && w.only != nil && !w.only.match(rel, name, false))
 }
 
-// pruneEmpty drops directories left with nothing in them after --only or
-// --changed-within.
-// Directories cut off by --depth or unreadable ones stay: we don't know
-// what's inside.
+// pruneEmpty drops directories left empty by --only or --changed-within, but not unread ones: we don't know what's inside.
 func pruneEmpty(n *Node) bool {
 	kept := n.Children[:0]
 	for _, c := range n.Children {
@@ -142,10 +131,7 @@ func pruneEmpty(n *Node) bool {
 	return len(kept) > 0
 }
 
-// populate fills node, the directory at dir on disk.
-// unreadable handles a directory that can't be listed: fatal at the root,
-// recorded on the node below it, so one unreadable subdirectory (e.g.
-// permission denied) doesn't abort the whole walk.
+// unreadable handles a directory that can't be listed: fatal at the root, recorded on the node below it.
 func unreadable(node *Node, depth int, err error) error {
 	if depth == 0 {
 		return err
@@ -154,9 +140,7 @@ func unreadable(node *Node, depth int, err error) error {
 	return nil
 }
 
-// childPath is the relative path and name of entry name under parent. The
-// name shares rel's bytes rather than keeping the directory entry's own copy
-// of it alive.
+// childPath is an entry's relative path and name. The name shares rel's bytes, so the entry's own copy can be freed.
 func childPath(parent, name string) (rel, base string) {
 	if parent == "" {
 		return name, name
@@ -165,15 +149,12 @@ func childPath(parent, name string) (rel, base string) {
 	return rel, rel[len(parent)+1:]
 }
 
-// special reports a symlink, pipe, socket or device. The type comes from
-// ReadDir, so this costs no syscall.
+// special reports a symlink, pipe, socket or device. The type comes from ReadDir, so this costs no syscall.
 func special(entry os.DirEntry) bool {
 	return !entry.IsDir() && !entry.Type().IsRegular()
 }
 
-// admit decides whether entry is shown. hidden means the filters left it
-// out, which counts as skipped; an entry that vanished is neither. info is
-// set when the options need sizes or times.
+// admit decides whether entry is shown; hidden means the filters left it out, and info is set when sizes or times are needed.
 func (w *walker) admit(entry os.DirEntry, rel, name string) (info os.FileInfo, shown, hidden bool) {
 	if w.hides(rel, name, entry.IsDir()) || (w.visible != nil && !w.visible[rel]) {
 		return nil, false, true
@@ -192,8 +173,7 @@ func (w *walker) admit(entry os.DirEntry, rel, name string) (info os.FileInfo, s
 }
 
 func (w *walker) populate(node *Node, dir string, depth int) error {
-	// Past --depth nothing is shown, but with --size the walk continues so
-	// directory totals are true totals, not just what's visible.
+	// Past --depth nothing is shown, but with --size the walk continues so directory totals are true totals.
 	beyond := w.opts.MaxDepth >= 0 && depth >= w.opts.MaxDepth
 	if beyond && !w.opts.Sizes {
 		node.Truncated = true
@@ -206,15 +186,11 @@ func (w *walker) populate(node *Node, dir string, depth int) error {
 		return unreadable(node, depth, err)
 	}
 
-	// One allocation for every child node in this directory instead of one
-	// per node, and Children sized up front instead of grown by append.
-	// Children point into slab, which is safe only because it never grows
-	// past its capacity: at most one node per entry.
+	// One allocation for all of a directory's nodes. Children point into slab, so it must never grow past its capacity.
 	slab := make([]Node, 0, len(entries))
 	node.Children = make([]*Node, 0, len(entries))
 
-	// Directories fill in parallel: listing them is syscalls, nearly all of
-	// a walk. The totals below wait for every one.
+	// Directories fill in parallel: listing them is syscalls, nearly all of a walk. The totals below wait for every one.
 	var wg sync.WaitGroup
 	for _, entry := range entries {
 		rel, name := childPath(node.Rel, entry.Name())
@@ -252,9 +228,7 @@ func (w *walker) populate(node *Node, dir string, depth int) error {
 	return nil
 }
 
-// fill populates the directory node at dir, on a goroutine of its own if
-// one is free (wg waits for it), else inline. Below the root, errors are
-// kept on the node, so there's none to return.
+// fill populates the directory node at dir, on a goroutine if one is free, else inline. Errors are kept on the node.
 func (w *walker) fill(node *Node, dir string, depth int, wg *sync.WaitGroup) {
 	select {
 	case w.slots <- struct{}{}:
@@ -269,8 +243,7 @@ func (w *walker) fill(node *Node, dir string, depth int, wg *sync.WaitGroup) {
 	}
 }
 
-// Count returns the number of directories and files below node, including
-// files elided by --max-files.
+// Count returns the number of directories and files below node, including files elided by --max-files.
 func (n *Node) Count() (dirs, files int) {
 	files = n.More
 	for _, c := range n.Children {
@@ -376,8 +349,7 @@ func (p printer) label(n *Node) string {
 	return name
 }
 
-// errReason strips the path from *PathError so the tree shows just
-// "permission denied" next to the entry that already names the path.
+// errReason strips the path from *PathError: the entry it's shown next to already names it.
 func errReason(err error) string {
 	if pe, ok := err.(*os.PathError); ok {
 		return pe.Err.Error()

@@ -51,9 +51,7 @@ homebrew_casks:
       zsh: completions/_sprout
       fish: completions/sprout.fish
     manpages: [manpages/sprout.1]
-    # The binaries aren't notarized; without this macOS refuses to run them.
-    # Written as postflight_steps by hand: GoReleaser's hooks only generate
-    # the `postflight` block that Homebrew has deprecated.
+    # The binaries aren't notarized, so macOS needs this to run them. By hand, as GoReleaser only writes the deprecated `postflight`.
     custom_block: |
       postflight_steps do
         on_macos do
@@ -95,8 +93,7 @@ nfpms:
         dst: /usr/share/man/man1/sprout.1
 
 release:
-  # Re-running a release (e.g. after fixing the tap token) replaces its files
-  # instead of failing on the ones the first run uploaded.
+  # Re-running a release replaces its files instead of failing on the ones the first run uploaded.
   replace_existing_artifacts: true
   footer: |
     **Install:** `brew install sprout-devlabs/tap/sprout` · `scoop bucket add sprout https://github.com/Sprout-DevLabs/scoop-bucket; scoop install sprout` · `.deb`/`.rpm`/`.apk` below · `go install github.com/Sprout-DevLabs/sprout@{{ .Tag }}` · or `curl -fsSL https://sprout-devlabs.github.io/sprout-web/install.sh | sh`

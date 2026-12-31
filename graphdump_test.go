@@ -7,13 +7,7 @@ import (
 	"testing"
 )
 
-// TestDumpGraph writes the dependency graph Sprout builds for a repository,
-// for tools/accuracy to score against each language's own tooling:
-//
-//	SPROUT_GRAPH_DIR=/path/to/repo SPROUT_GRAPH_OUT=graph.json go test -run TestDumpGraph
-//
-// Besides the edges, it records the raw import specs the line scanner found,
-// so a missed edge can be traced to scanning or to resolution.
+// TestDumpGraph writes SPROUT_GRAPH_DIR's graph to SPROUT_GRAPH_OUT for tools/accuracy, with the raw specs to trace a missed edge.
 func TestDumpGraph(t *testing.T) {
 	dir, out := os.Getenv("SPROUT_GRAPH_DIR"), os.Getenv("SPROUT_GRAPH_OUT")
 	if dir == "" || out == "" {
@@ -42,8 +36,7 @@ func TestDumpGraph(t *testing.T) {
 		if f.Lang != "go" {
 			// The same guards parseSource applies.
 			if src, err := os.ReadFile(fsPath[gf.Rel]); err == nil && len(src) <= maxSourceSize && bytes.IndexByte(src, 0) < 0 {
-				// Import statements only: for Rust that's use and mod, not the
-				// qualified paths in code that scanDecls also resolves.
+				// Import statements only: for Rust that's use and mod, not the qualified paths scanDecls also resolves.
 				_, specs := scanDecls(f.Lang, componentScript(gf.Rel, src), false)
 				if f.Lang == "rs" {
 					code := stripRustComments(src)

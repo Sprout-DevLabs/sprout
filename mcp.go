@@ -18,14 +18,9 @@ import (
 	"time"
 )
 
-// MCP (Model Context Protocol) server over stdio: newline-delimited
-// JSON-RPC 2.0. Each tool is a thin wrapper that builds CLI arguments and
-// calls run(), so the CLI and agents always get identical behaviour.
+// MCP server over stdio (newline-delimited JSON-RPC 2.0). Tools build CLI arguments and call run(), so agents and the CLI always match.
 
-// mcpInstructions tell the agent when Sprout beats searching by hand.
-// Clients add them to the agent's context; without them, agents in our
-// evaluation (tools/agent-eval) never used the graph tools, even where grep
-// missed most of the answer.
+// mcpInstructions tell agents when Sprout beats grep: without them, agents in tools/agent-eval never used the graph tools.
 const mcpInstructions = "Sprout maps this codebase: its structure and how files depend on each other, " +
 	"resolved the way each language does (Go, TypeScript/JavaScript, Vue, Svelte, Astro, MDX, Python, Rust, Java, Kotlin). " +
 	"Use it instead of grep for questions about relationships between files: dependents and deps for what " +
@@ -52,8 +47,7 @@ type mcpTool struct {
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	args        func(a toolArgs) ([]string, error)
-	// run, when set, runs a subcommand against the project root instead of
-	// the default view of a directory. File arguments are already confined.
+	// run, when set, runs a subcommand on the project root instead of the default view. File arguments are already confined.
 	run func(args []string, root string, out, errOut io.Writer) int
 }
 
@@ -97,8 +91,7 @@ var mcpTools = []mcpTool{
 		}),
 		args: func(a toolArgs) ([]string, error) {
 			if a.Budget == nil {
-				// Agents call this first, every session: half the CLI's
-				// default still has the stack, structure and top files.
+				// Agents call this first, every session: half the CLI's default still has the stack, structure and top files.
 				return []string{"--ai", "--budget", "1000"}, nil
 			}
 			return budgetArgs([]string{"--ai"}, a.Budget)
@@ -161,8 +154,7 @@ var mcpTools = []mcpTool{
 	},
 }
 
-// graphTools answer questions about the dependency graph. Paths are
-// relative to the project root.
+// graphTools answer questions about the dependency graph. Paths are relative to the project root.
 var graphTools = []mcpTool{
 	{
 		Name: "dependents",
@@ -295,8 +287,7 @@ func serveMCP(args []string, in io.Reader, out, errOut io.Writer) int {
 	return s.run(readLines(in))
 }
 
-// readLines sends each trimmed line of in, on its own goroutine, so tool
-// calls can wait briefly for the client to say which folder is open.
+// readLines sends each trimmed line of in from its own goroutine, so tool calls can wait briefly for the open folder.
 func readLines(in io.Reader) <-chan []byte {
 	lines := make(chan []byte)
 	go func() {
@@ -363,8 +354,7 @@ func (s *mcpConn) handle(line []byte) error {
 	return s.serve(msg.rpcRequest)
 }
 
-// flush answers the tool calls that waited for the open folder, once it's
-// known or no longer expected. It returns an exit code.
+// flush answers the tool calls that waited for the open folder, once known or given up on, and returns an exit code.
 func (s *mcpConn) flush() int {
 	if s.asked > s.answered {
 		return 0
@@ -379,9 +369,7 @@ func (s *mcpConn) flush() int {
 	return 0
 }
 
-// runningSprout is the full path of this sprout, for configs: its PATH
-// entry when that is this same binary (Homebrew's bin link outlives
-// upgrades, the binary's own path is versioned), else the binary itself.
+// runningSprout is this binary's path for configs: its PATH entry if that's the same binary, since Homebrew's link outlives upgrades.
 func runningSprout() string {
 	self, err := os.Executable()
 	if err != nil {
@@ -400,14 +388,12 @@ func runningSprout() string {
 	return self
 }
 
-// mcpWords rewrites the CLI's flag names in output for agents, whose tools
-// take arguments: "raise --budget" means the budget argument over MCP.
+// mcpWords rewrites the CLI's flag names for agents, whose tools take arguments: "raise --budget" means budget.
 var mcpWords = strings.NewReplacer("--budget", "budget", "--all", "all",
 	"sprout impact --diff ", "impact with rev ", "sprout impact --commit ", "impact with commit ", "--commit HEAD", "impact with commit HEAD",
 	"try sprout tour", "call project_map")
 
-// printMCPConfig prints a client's setup for this sprout: args are the
-// client and, for clients that don't know the project, its folder.
+// printMCPConfig prints a client's setup: args are the client and, for clients that don't know the project, its folder.
 func printMCPConfig(args []string, out, errOut io.Writer) int {
 	clients := "claude-code, cursor, vscode, claude-desktop, windsurf, zed or codex"
 	if len(args) == 0 || len(args) > 2 {
@@ -464,9 +450,7 @@ func printMCPConfig(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-// mcpConn is one client connection. Unless a root was given on the command
-// line, a client that supports MCP roots says which folder is open, and says
-// again when that changes.
+// mcpConn is one client connection. Unless the command line gave a root, the client says which folder is open, and when it changes.
 type mcpConn struct {
 	root     string
 	fixed    bool         // given on the command line: the client can't change it
@@ -512,8 +496,7 @@ func (s *mcpConn) serve(req rpcRequest) error {
 	return s.enc.Encode(resp)
 }
 
-// askRoots asks the client which folders are open, unless a root was given
-// on the command line.
+// askRoots asks the client which folders are open, unless the command line gave a root.
 func (s *mcpConn) askRoots() {
 	if s.fixed || !s.canRoots {
 		return
@@ -522,10 +505,7 @@ func (s *mcpConn) askRoots() {
 	s.enc.Encode(map[string]any{"jsonrpc": "2.0", "id": fmt.Sprintf("roots-%d", s.asked), "method": "roots/list"})
 }
 
-// takeRoots serves the first project folder from a roots/list answer. A
-// client open only in the home folder or the filesystem root names no
-// project: that folder becomes the root, so tools refuse it (see broad)
-// rather than map it or fall back to wherever the server happened to start.
+// takeRoots serves the first project folder from a roots/list answer; if there's only a broad one, it's kept so tools refuse it.
 func (s *mcpConn) takeRoots(id, result json.RawMessage) {
 	var name string
 	if json.Unmarshal(id, &name) != nil || !strings.HasPrefix(name, "roots-") {
@@ -554,8 +534,7 @@ type mcpRoot struct {
 	URI string `json:"uri"`
 }
 
-// pickRoot is the first local folder among roots that isn't the home folder
-// or the filesystem root, else the first local folder at all, else "".
+// pickRoot is the first local folder that isn't the home folder or filesystem root, else the first local one, else "".
 func pickRoot(roots []mcpRoot) string {
 	first := ""
 	for _, root := range roots {
@@ -590,16 +569,12 @@ func fileURIPath(uri string) (string, bool) {
 	return filepath.FromSlash(p), true
 }
 
-// broad reports a root that is the whole filesystem or the home folder,
-// reached because the client started the server there or is open there:
-// mapping it would walk hundreds of thousands of files nobody asked about,
-// private ones included. Only a root given on the command line is trusted.
+// broad reports a root that is the home folder or whole filesystem: mapping it would read private files, unless the user typed it.
 func (s *mcpConn) broad() bool {
 	return !s.fixed && broadDir(s.root)
 }
 
-// broadDir reports whether dir, already resolved, is the filesystem root or
-// the home folder.
+// broadDir reports whether dir, already resolved, is the filesystem root or the home folder.
 func broadDir(dir string) bool {
 	home, _ := os.UserHomeDir()
 	if h, err := filepath.EvalSymlinks(home); err == nil {
@@ -608,9 +583,7 @@ func broadDir(dir string) bool {
 	return filepath.Dir(dir) == dir || dir == home
 }
 
-// broadRootMessage is for the agent: pass root now, and for good, open the
-// session in the project. It doesn't suggest registering the server with a
-// path: with the Claude Code plugin that would add the tools a second time.
+// broadRootMessage doesn't suggest registering the server with a path: with the Claude Code plugin that would add the tools twice.
 const broadRootMessage = "Sprout is open in the home folder or the filesystem root, not in a project, " +
 	"so it won't map it. Pass root, the project's absolute path, with this call. " +
 	"To fix it for good, open the session inside the project folder."
@@ -626,9 +599,7 @@ func callRoot(req rpcRequest) string {
 	return p.Arguments.Root
 }
 
-// rootFor is the root a request runs against: the connection's, or for a
-// tool call that names one, its root argument. A call without one in a
-// folder that isn't a project is refused.
+// rootFor is the root a request runs against: a tool call's own, or the connection's if that's a project.
 func (s *mcpConn) rootFor(req rpcRequest) (string, error) {
 	if req.Method != "tools/call" {
 		return s.root, nil
@@ -643,12 +614,7 @@ func (s *mcpConn) rootFor(req rpcRequest) (string, error) {
 	return s.callRootDir(given)
 }
 
-// callRootDir checks a root argument, which is untrusted input like any
-// other: an absolute path (or one under ~) to a project folder, meaning one
-// with .git or a manifest, that isn't hidden (a git worktree of a project
-// that isn't may be) and isn't the home folder or
-// the filesystem root. With a root given on the command line, it must be
-// inside that root: the user scoped the server, and an agent can't widen it.
+// callRootDir checks an untrusted root argument: a visible project folder, not a broad one, and inside any root the user set.
 func (s *mcpConn) callRootDir(given string) (string, error) {
 	p := given
 	if p == "~" || strings.HasPrefix(p, "~/") {
@@ -685,8 +651,7 @@ func projectDirCheck(given, dir string) error {
 		return fmt.Errorf("root %q is the home folder or the filesystem root, not a project", given)
 	}
 	if hidden(dir) {
-		// Agents keep their worktrees in hidden folders, like
-		// .claude/worktrees: those are the project they were made from.
+		// Agents keep their worktrees in hidden folders, like .claude/worktrees: those are the project they were made from.
 		if main := worktreeOf(dir); main == "" || hidden(main) || broadDir(main) {
 			return fmt.Errorf("root %q is in a hidden folder; sprout only serves project folders", given)
 		}
@@ -704,9 +669,7 @@ func hidden(dir string) bool {
 	})
 }
 
-// worktreeOf is the repository that dir is a linked git worktree of, or "".
-// The repository must list dir among its worktrees: a .git file alone only
-// shows what dir says of itself.
+// worktreeOf is the repository dir is a git worktree of, or "". That repository must list dir: a .git file alone proves nothing.
 func worktreeOf(dir string) string {
 	link := func(file string) string {
 		info, err := os.Lstat(file)
@@ -817,8 +780,7 @@ func callTool(root string, tool mcpTool, raw json.RawMessage) (string, error) {
 		shown = filepath.ToSlash(rel)
 	}
 	text := strings.Replace(out.String(), dir, shown, 1)
-	// Notes that succeeded anyway (a map over its budget, --git outside a
-	// repository) would otherwise only reach a terminal nobody watches.
+	// Notes from calls that succeeded anyway would otherwise only reach a terminal nobody watches.
 	for _, line := range strings.Split(strings.TrimSpace(errOut.String()), "\n") {
 		if note := strings.TrimPrefix(line, "sprout: "); note != "" {
 			text += "\nNote: " + strings.ReplaceAll(note, dir, shown)
@@ -827,8 +789,7 @@ func callTool(root string, tool mcpTool, raw json.RawMessage) (string, error) {
 	return mcpWords.Replace(text), nil
 }
 
-// budgetArgs adds --budget to args when the agent gave one; 0 or less is an
-// error rather than quietly the default.
+// budgetArgs adds --budget to args when the agent gave one; 0 or less is an error, not quietly the default.
 func budgetArgs(args []string, budget *int) ([]string, error) {
 	if budget == nil {
 		return args, nil
@@ -839,9 +800,7 @@ func budgetArgs(args []string, budget *int) ([]string, error) {
 	return append(args, "--budget", strconv.Itoa(*budget)), nil
 }
 
-// callGraphTool confines every file argument to the root, then runs the
-// tool's subcommand against the root. Errors name paths relative to the
-// root: the agent doesn't need to learn where the server runs.
+// callGraphTool confines every file argument to the root, then runs the subcommand. Errors don't reveal where the server runs.
 func callGraphTool(root string, tool mcpTool, a toolArgs) (string, error) {
 	if tool.Name != "impact" && a.File == "" {
 		return "", fmt.Errorf("file is required")
@@ -883,9 +842,7 @@ func callGraphTool(root string, tool mcpTool, a toolArgs) (string, error) {
 	return mcpWords.Replace(out.String()), nil
 }
 
-// graphToolError is a graph tool's error with paths relative to root,
-// except that a file missing from the graph says which root was searched:
-// often it's the right file under the wrong root.
+// graphToolError makes a tool's error relative to root, but names the root when a file is missing: often it's the wrong one.
 func graphToolError(msg, root string) error {
 	msg = strings.ReplaceAll(msg, root+string(filepath.Separator), "")
 	msg = strings.TrimSpace(strings.ReplaceAll(msg, root, "."))
@@ -903,13 +860,10 @@ func resolveRoot(root string) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
-// confine resolves p against root and refuses anything that lands outside
-// it, including via "..", absolute paths, or symlinks. An agent's arguments
-// are untrusted input.
+// confine resolves an untrusted path against root and refuses anything outside it: "..", absolute paths or symlinks.
 func confine(root, p string) (string, error) {
 	if filepath.IsAbs(p) {
-		// Agents know files by their full path. One that isn't in root gets
-		// one answer whether or not it exists.
+		// Agents know files by their full path. One outside root gets the same answer whether or not it exists.
 		if !otherHost(filepath.VolumeName(p), filepath.VolumeName(root)) {
 			if resolved, err := filepath.EvalSymlinks(p); err == nil && within(root, resolved) {
 				return resolved, nil
@@ -931,9 +885,7 @@ func confine(root, p string) (string, error) {
 	return resolved, nil
 }
 
-// otherHost reports whether a path's volume is a network share or device
-// other than the root's. On Windows just looking at \\host\share signs in to
-// that host, so a path from an agent mustn't choose it.
+// otherHost reports a volume on another host or device: on Windows, just looking at \\host\share signs in to that host.
 func otherHost(volume, root string) bool {
 	return (strings.HasPrefix(volume, `\\`) || strings.HasPrefix(volume, "//")) && !strings.EqualFold(volume, root)
 }

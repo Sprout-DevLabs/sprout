@@ -15,9 +15,7 @@ import (
 // shorthand matches host/owner/repo, e.g. github.com/charmbracelet/bubbletea.
 var shorthand = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]{2,}/[\w.-]+/[\w.-]+(?:\.git)?/?$`)
 
-// remoteURL reports whether arg names a repository to clone rather than a
-// local directory, and the URL to clone it from. Anything that exists on
-// disk is always local.
+// remoteURL is the URL to clone when arg names a repository. Anything that exists on disk is always local.
 func remoteURL(arg string) (string, bool) {
 	if _, err := os.Stat(arg); err == nil {
 		return "", false
@@ -36,9 +34,7 @@ func remoteURL(arg string) (string, bool) {
 	return "", false
 }
 
-// cloneRemote makes a throwaway clone and returns its directory and a
-// cleanup function. history fetches every commit (but no old file
-// contents) for --git, --churn and --diff; otherwise one commit is enough.
+// cloneRemote makes a throwaway clone and returns its directory and cleanup; history fetches every commit, else just one.
 func cloneRemote(url string, history bool, stderr io.Writer) (string, func(), error) {
 	tmp, err := os.MkdirTemp("", "sprout-")
 	if err != nil {
@@ -79,15 +75,13 @@ func cloneRemote(url string, history bool, stderr io.Writer) (string, func(), er
 	}
 	fmt.Fprintf(stderr, "sprout: cloning %s\n", url)
 	cmd := exec.Command("git", append(args, "--", url, dir)...) // "--": the URL can't be read as an option
-	// Credential helpers (gh auth setup-git, the macOS keychain) still sign
-	// in; git just doesn't stop to ask for a username nobody can type.
+	// Credential helpers still sign in; git just doesn't stop to ask for a username nobody can type.
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var gitErr strings.Builder
 	cmd.Stderr = &gitErr
 	if err := cmd.Run(); err != nil {
 		cleanup()
-		// "could not read Username", "Repository not found": the message
-		// below says that, and what to do. Anything else, git says best.
+		// The message below covers "could not read Username" and "Repository not found". Anything else, git says best.
 		for _, line := range strings.Split(strings.TrimSpace(gitErr.String()), "\n") {
 			if line != "" && !strings.Contains(line, "Username") && !strings.Contains(line, "not found") && !strings.Contains(line, "terminal prompts disabled") {
 				fmt.Fprintln(stderr, line)

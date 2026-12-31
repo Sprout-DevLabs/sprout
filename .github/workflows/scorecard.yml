@@ -1,5 +1,4 @@
-# OpenSSF Scorecard: scores this repo's security practices and publishes
-# the result to scorecard.dev (used by the README badge).
+# OpenSSF Scorecard: scores this repo's security practices, for the README badge.
 name: Scorecard
 
 on:

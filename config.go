@@ -8,20 +8,9 @@ import (
 	"strings"
 )
 
-// Config files hold default flags, one per line, like ripgrep's:
-//
-//	# ~/.config/sprout/config
-//	--depth 3
-//	--ignore=*.snap,fixtures/
-//	--budget 4000
-//
-// The user file is read first, then the nearest .sproutrc from the target
-// directory upwards, then the command line, so later settings win and
-// --ignore/--only patterns accumulate. --no-config skips both files.
+// Default flags, one per line: the user file, then the nearest .sproutrc, then the command line, later ones winning.
 
-// userConfigPath honours $SPROUT_CONFIG, then $XDG_CONFIG_HOME, then
-// ~/.config on Unix and macOS (where developers expect it) and %AppData%
-// on Windows.
+// userConfigPath honours $SPROUT_CONFIG, then $XDG_CONFIG_HOME, then ~/.config, or %AppData% on Windows.
 func userConfigPath() string {
 	if p := os.Getenv("SPROUT_CONFIG"); p != "" {
 		return p
@@ -98,8 +87,7 @@ func readConfig(p string) ([]string, error) {
 		if !strings.HasPrefix(line, "-") {
 			return nil, fmt.Errorf("%s:%d: expected a flag like --depth 3, got %q", p, n, line)
 		}
-		// "--flag=value" is one argument even if the value has spaces;
-		// "--flag value" is two.
+		// "--flag=value" is one argument even if the value has spaces; "--flag value" is two.
 		if strings.Contains(line, "=") {
 			args = append(args, line)
 		} else {

@@ -1,17 +1,4 @@
-// Ground truth for TypeScript and JavaScript, from the TypeScript compiler:
-// preProcessFile lists a file's imports (static, dynamic, require, export
-// from), and resolveModuleName maps each one to a file using the nearest
-// tsconfig.json or jsconfig.json, so "paths" aliases resolve as they do in
-// the editor. The scripts in Vue, Svelte, Astro and MDX files are found by
-// each one's own compiler.
-//
-//   node ts.mjs <repo> <graph.json> [paths]   (prints {rel: {specs, localSpecs, targets}})
-//
-// paths is JSON in tsconfig's "paths" form, for aliases a repository leaves
-// to its framework or bundler, as SvelteKit's $lib.
-//
-// Workspace packages are linked into node_modules first, as npm, pnpm and
-// yarn would, so "@acme/ui" resolves to the package in the repository.
+// Ground truth for TS and JS (see ../README.md): node ts.mjs <repo> <graph.json> [paths] prints {rel: {specs, localSpecs, targets}}; paths is JSON for aliases tsconfig doesn't have.
 
 import { parse as parseAstro } from '@astrojs/compiler';
 import { createProcessor } from '@mdx-js/mdx';
@@ -89,9 +76,7 @@ async function specsOf(rel, src) {
   return imports(src);
 }
 
-// The compiler only looks for its own extensions. Told that Card.vue.ts
-// exists wherever Card.vue does, it finds components through the same
-// aliases and package exports.
+// The compiler only finds its own extensions, so Card.vue is presented to it as Card.vue.ts.
 const component = /\.(vue|svelte|astro|mdx)\.ts$/;
 const host = { ...ts.sys, fileExists: (p) => ts.sys.fileExists(component.test(p) ? p.slice(0, -3) : p) };
 

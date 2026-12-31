@@ -28,8 +28,7 @@ var projectMarkers = []ProjectInfo{
 	{"deno.json", "TypeScript", "deno"},
 }
 
-// DetectProject returns every ecosystem whose manifest sits in root, so a
-// Go backend with a package.json frontend reports both.
+// DetectProject returns every ecosystem whose manifest sits in root, so a Go backend with a JS frontend reports both.
 func DetectProject(root string) []ProjectInfo {
 	var found []ProjectInfo
 	for _, m := range projectMarkers {

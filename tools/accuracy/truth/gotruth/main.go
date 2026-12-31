@@ -1,12 +1,4 @@
-// Command gotruth is the ground truth for Go, at package level: each file's
-// imports come from go/parser, and an import path maps to the directory of
-// the repository module with the longest matching module path, which is
-// how the go command resolves packages when every module is local.
-//
-//	go run ./tools/accuracy/truth/gotruth <repo> <graph.json>   (prints {rel: {specs, dirs}})
-//
-// Sprout's Go edges point at the file that declares what's used; checking
-// that exact file needs a type checker, so only the package is checked.
+// Command gotruth is the ground truth for Go, per package (see ../../README.md): gotruth <repo> <graph.json> prints {rel: {specs, dirs}}.
 package main
 
 import (

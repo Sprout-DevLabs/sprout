@@ -167,10 +167,7 @@ func TestMCPGraphToolsConfineFiles(t *testing.T) {
 	}
 }
 
-// Agents get errors they can act on: paths relative to the project, the
-// tool to call instead, and no server paths, except where a file can't be
-// found: then the folder being served, since a wrong root is the usual cause
-// and the client named that folder itself.
+// Agents get errors they can act on, without server paths, unless a file isn't found: then a wrong root is the usual cause.
 func TestMCPErrorsForAgents(t *testing.T) {
 	dir := impactRepo(t)
 	call := func(args string) (string, bool) {
@@ -199,8 +196,7 @@ func TestMCPErrorsForAgents(t *testing.T) {
 	}
 }
 
-// mcpRun runs a session started with args (none: "sprout mcp" in the
-// current folder) and returns every line it wrote.
+// mcpRun runs a session started with args (none: "sprout mcp" in the current folder) and returns every line it wrote.
 func mcpRun(t *testing.T, args []string, reqs ...string) string {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -210,8 +206,7 @@ func mcpRun(t *testing.T, args []string, reqs ...string) string {
 	return out.String()
 }
 
-// Started without a path, the server asks a client that supports MCP roots
-// which folder is open, and serves that.
+// Started without a path, the server asks a client that supports MCP roots which folder is open, and serves that.
 func TestMCPRootsFromClient(t *testing.T) {
 	started, open := t.TempDir(), t.TempDir()
 	write(t, open, "only_in_open.txt", "x")
@@ -239,8 +234,7 @@ func TestMCPRootsFromClient(t *testing.T) {
 	}
 }
 
-// Started in the home folder (as desktop apps may do) with nothing better
-// to go on, tools refuse instead of walking the whole home folder.
+// Started in the home folder, as desktop apps may do, tools refuse instead of walking all of it.
 func TestMCPRefusesHomeFolder(t *testing.T) {
 	home := t.TempDir()
 	write(t, home, "main.go", "package main\n")
@@ -298,8 +292,7 @@ func TestMCPPrintConfig(t *testing.T) {
 	}
 }
 
-// A tool call that arrives before the client says which folder is open
-// waits for the answer, instead of running on the wrong folder.
+// A tool call that arrives before the client says which folder is open waits, instead of running on the wrong one.
 func TestMCPCallWaitsForRoots(t *testing.T) {
 	started, open := t.TempDir(), t.TempDir()
 	write(t, open, "only_in_open.txt", "x")
@@ -348,8 +341,7 @@ func fileURI(dir string) string {
 	}
 }
 
-// rootsSession starts "sprout mcp" with args, as a client that supports
-// roots and is open in the given folders, then sends the calls.
+// rootsSession starts "sprout mcp" as a client that supports roots, open in the given folders, then sends the calls.
 func rootsSession(t *testing.T, args []string, open []string, calls ...string) string {
 	t.Helper()
 	var roots []string
@@ -363,10 +355,7 @@ func rootsSession(t *testing.T, args []string, open []string, calls ...string) s
 	}, calls...)...)
 }
 
-// A client open in the home folder or the filesystem root names no project:
-// tools refuse it, as they would if the server had started there, rather
-// than map it or fall back to the folder the server started in. A project
-// folder listed next to it wins.
+// A client open in the home folder or filesystem root names no project, so tools refuse; a project listed next to it wins.
 func TestMCPRefusesHomeFolderFromClient(t *testing.T) {
 	home, started, project := t.TempDir(), t.TempDir(), t.TempDir()
 	write(t, home, "secret.txt", "x")
@@ -392,8 +381,7 @@ func TestMCPRefusesHomeFolderFromClient(t *testing.T) {
 	}
 }
 
-// A call can name its own project with root, whatever folder the server is
-// on, including when that folder is refused. Bad roots are refused.
+// A call can name its own project with root, even when the server's folder is refused. Bad roots are refused.
 func TestMCPRootArgument(t *testing.T) {
 	project := impactRepo(t)
 	home := t.TempDir()
@@ -452,8 +440,7 @@ func TestMCPRootArgument(t *testing.T) {
 	}
 }
 
-// When the client's open folder changes, the server follows it; a root
-// given on the command line stays put.
+// When the client's open folder changes, the server follows it; a root given on the command line stays put.
 func TestMCPFollowsRootChange(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	write(t, first, "in_first.txt", "x")
@@ -559,8 +546,7 @@ func TestMCPPrintConfigClientList(t *testing.T) {
 	}
 }
 
-// Agents name files by their full path: fine inside the project, refused
-// outside it, with the same answer whether or not the file exists.
+// Full paths are fine inside the project and refused outside it, with the same answer whether or not the file exists.
 func TestMCPAbsolutePaths(t *testing.T) {
 	dir, outside := impactRepo(t), t.TempDir()
 	write(t, outside, "real.go", "package x\n")
@@ -590,8 +576,7 @@ func TestMCPAbsolutePaths(t *testing.T) {
 	}
 }
 
-// A git worktree in a hidden folder, where Claude Code keeps its own, is
-// the project it was made from. One only claiming to be is still hidden.
+// A git worktree in a hidden folder, as Claude Code keeps, is its project. One only claiming to be is still hidden.
 func TestMCPWorktreeRoot(t *testing.T) {
 	dir := impactRepo(t)
 	dir, err := filepath.EvalSymlinks(dir)
@@ -647,8 +632,7 @@ func TestMCPNetworkPaths(t *testing.T) {
 	}
 }
 
-// Agents have arguments, not flags: what a tool suggests has to be a call
-// they can make.
+// Agents have arguments, not flags: what a tool suggests has to be a call they can make.
 func TestMCPSuggestsCalls(t *testing.T) {
 	dir := impactRepo(t)
 	git(t, dir, "branch", "-M", "main")

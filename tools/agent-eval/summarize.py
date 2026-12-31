@@ -1,9 +1,4 @@
-"""Summarize results.jsonl as Markdown tables, for each label (the Sprout
-version): per arm, then per arm and question. Runs are rescored against the current tasks.json, so refining the
-ground truth rescores old answers.
-
-    python3 tools/agent-eval/summarize.py [results.jsonl]
-"""
+"""Summarize results.jsonl as Markdown tables: summarize.py [results.jsonl]. Runs are rescored against the current tasks.json."""
 
 import collections
 import json

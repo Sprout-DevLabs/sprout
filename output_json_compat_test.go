@@ -12,9 +12,7 @@ import (
 	"time"
 )
 
-// The streaming writer must produce what the previous encoding/json-based
-// implementation produced. legacyWriteJSON below is that implementation,
-// kept verbatim as the reference.
+// legacyWriteJSON is the old encoding/json implementation, kept verbatim: the streaming writer must match it.
 
 type legacyNode struct{ *Node }
 
@@ -104,8 +102,7 @@ func legacyWriteJSON(t *testing.T, tree *Tree, path string, pretty bool) []byte 
 	return b.Bytes()
 }
 
-// awkward strings: escapes, HTML-sensitive characters, control bytes,
-// invalid UTF-8, line/paragraph separators, non-ASCII, emoji.
+// awkward strings: escapes, HTML characters, control bytes, invalid UTF-8, line separators, non-ASCII, emoji.
 var awkward = []string{
 	"", "plain.go", `quo"te`, `back\slash`, "tab\there", "nl\nx", "cr\rx", "bs\bx", "ff\fx",
 	"\x00\x01\x1f\x7f", "<script>&</script>", "café 日本 \U0001F331",
@@ -259,8 +256,7 @@ func TestNodeMarshalJSONStillWorks(t *testing.T) {
 	}
 }
 
-// sameJSON compares JSON byte for byte, but for invalid UTF-8: Go 1.27
-// writes its replacement character as is, earlier ones as \ufffd.
+// sameJSON compares byte for byte, but for invalid UTF-8, which Go 1.27 writes as is and earlier ones as \ufffd.
 func sameJSON(a, b []byte) bool {
 	plain := func(s []byte) []byte { return bytes.ReplaceAll(s, []byte(`\ufffd`), []byte("\uFFFD")) }
 	return bytes.Equal(plain(a), plain(b))

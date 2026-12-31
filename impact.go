@@ -16,8 +16,6 @@ import (
 )
 
 // sprout impact: what a change could affect, and which tests cover it.
-// The change is the files named, or what git says changed: uncommitted
-// work (the default), the staged files, a revision range, or one commit.
 
 type impactResult struct {
 	SchemaVersion int                 `json:"schemaVersion"`
@@ -41,8 +39,7 @@ type impactResult struct {
 	base string   // with nothing uncommitted: the branch to suggest --diff against
 }
 
-// testCmd runs some of a change's tests: argv, run from Dir (relative to
-// the root, "." for the root itself).
+// testCmd runs some of a change's tests: argv, run from Dir (relative to the root).
 type testCmd struct {
 	Dir    string   `json:"dir"`
 	Argv   []string `json:"argv"`
@@ -60,8 +57,7 @@ func (c testCmd) tests() []string {
 	return c.Argv[c.runner:]
 }
 
-// runImpact runs impact. root is the project root; "" finds it from the
-// first file, or the current directory.
+// runImpact runs impact. root is the project root, or "" to find it from the first file or the current directory.
 func runImpact(args []string, root string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("sprout impact", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -174,8 +170,7 @@ func count(on ...bool) int {
 	return n
 }
 
-// impactRoot is the project the change belongs to: around the first file
-// named, else around the current folder.
+// impactRoot is the project around the first file named, else around the current folder.
 func impactRoot(files []string) (string, error) {
 	start, err := os.Getwd()
 	if err == nil && len(files) > 0 {
@@ -187,8 +182,7 @@ func impactRoot(files []string) (string, error) {
 	return projectRoot(start), nil
 }
 
-// parseFiles parses fs from args, with flags before, between or after any
-// number of files.
+// parseFiles parses fs from args, with flags before, between or after any number of files.
 func parseFiles(fs *flag.FlagSet, args []string) ([]string, error) {
 	var files []string
 	for {
@@ -224,8 +218,7 @@ func namedChanges(root string, files []string) ([]string, error) {
 	return changed, nil
 }
 
-// gitChanges is what changed according to git: the staged changes, a
-// revision range, one commit, or by default everything uncommitted.
+// gitChanges is what git says changed: staged, a revision range, one commit, or by default everything uncommitted.
 func gitChanges(root string, staged bool, diff, commit string) (source string, changed, deleted []string, err error) {
 	repo, err := openRepo(root)
 	if err != nil {
@@ -264,9 +257,7 @@ func gitChanges(root string, staged bool, diff, commit string) (source string, c
 	return source, changed, deleted, nil
 }
 
-// goneFiles are the source files a change deleted or renamed, with what git
-// says they held, and deleted with renames' old paths added. A path that's
-// back on disk isn't gone.
+// goneFiles are the source files a change deleted or renamed, with their old contents. A path that's back on disk isn't gone.
 func goneFiles(root string, staged bool, diff, commit string, deleted []string) (map[string][]byte, []string) {
 	repo, err := openRepo(root)
 	if err != nil {
@@ -305,9 +296,7 @@ func goneFiles(root string, staged bool, diff, commit string, deleted []string) 
 	return gone, sortedKeys(all)
 }
 
-// commitDiff is what to diff for one commit's changes: against its parents,
-// or for a first commit, against nothing. A shallow clone that lacks the
-// parent is an error, not "nothing changed": CI checkouts are shallow.
+// commitDiff is what to diff for one commit; a shallow clone (as in CI) lacking its parent is an error, not "nothing changed".
 func commitDiff(repo *gitRepo, commit string) (string, error) {
 	if strings.HasPrefix(commit, "-") {
 		return "", fmt.Errorf("invalid revision %q", commit)
@@ -325,8 +314,7 @@ func commitDiff(repo *gitRepo, commit string) (string, error) {
 	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904.." + commit, nil
 }
 
-// traceImpact fills res from the changed files: what's in the graph, what
-// depends on it, and the tests that reach it, with commands to run them.
+// traceImpact fills res from the changed files: what depends on them, and the tests that reach them, with commands.
 func traceImpact(g *Graph, res *impactResult, root string, changed, deleted []string, depth int) {
 	var ids []FileID
 	res.Changed, res.Deleted = []string{}, deleted
@@ -382,10 +370,7 @@ func traceImpact(g *Graph, res *impactResult, root string, changed, deleted []st
 	res.TestCommands = testCommands(root, res.Tests)
 }
 
-// runnableTest reports whether a test file is one you run, rather than a
-// helper living among the tests: in Python, conftest.py and tests/utils/
-// are followed, so tests reached through them are found, but only files
-// named test_*.py or *_test.py are tests to run.
+// runnableTest reports whether a test file is one you run, rather than a helper such as Python's conftest.py.
 func runnableTest(f GraphFile) bool {
 	if !f.Test {
 		return false
@@ -399,8 +384,7 @@ func runnableTest(f GraphFile) bool {
 // rustTest is a test attribute in a Rust file: #[test], #[tokio::test].
 var rustTest = regexp.MustCompile(`#\[(?:\w+::)*test\b`)
 
-// inlineRustTests are the Rust files, changed or affected, with tests among
-// their own code, which the graph has no edge for.
+// inlineRustTests are the changed or affected Rust files with tests in their own code, which the graph has no edge for.
 func inlineRustTests(root string, g *Graph, changed []FileID, affected []queryHit) map[string]bool {
 	ids := slices.Clone(changed)
 	for _, h := range affected {
@@ -425,12 +409,7 @@ func inlineRustTests(root string, g *Graph, changed []FileID, affected []queryHi
 
 var pyProjectFiles = []string{"pyproject.toml", "setup.cfg", "tox.ini", "pytest.ini", "setup.py"}
 
-// testCommands groups Python and JS/TS tests by the project they belong to,
-// the nearest folder with a Python project file or package.json, and builds
-// that project's test command when its runner is recognisable: pytest,
-// vitest, jest or node --test. Tests with no recognisable runner aren't given one. Rust
-// integration tests, the files right in a crate's tests/ folder, each get a
-// --test target in their crate's cargo test.
+// testCommands groups tests by project and builds each one's command, when its runner is recognisable.
 func testCommands(root string, tests []string) []testCmd {
 	runners := map[string][]string{} // "lang dir" -> runner, read once
 	var cmds []testCmd
@@ -472,13 +451,7 @@ func testCommands(root string, tests []string) []testCmd {
 	return cmds
 }
 
-// cargoTest adds t to its crate's cargo test command when t is an
-// integration test target: a .rs file directly in tests/ next to a
-// Cargo.toml, or a [[test]] the manifest declares. With autotests = false
-// only declared targets count. Helpers in tests/ subfolders, modules of a
-// declared target aren't targets of their own, so they're left out. Tests
-// inline in a crate's code need the crate's whole cargo test: which of
-// --lib and --bins has them isn't known without reading its targets.
+// cargoTest adds t to its crate's cargo test: as a --test target if it is one, or the whole crate for tests inline in its code.
 func cargoTest(root, t string, cmds []testCmd, index map[string]int) []testCmd {
 	if !isTestRel(t) {
 		crate := nearestWith(root, path.Dir(t), []string{"Cargo.toml"})
@@ -526,10 +499,7 @@ func cargoCmd(cmds []testCmd, index map[string]int, crate string) (*testCmd, []t
 	return &cmds[index[k]], cmds
 }
 
-// cargoTestTargets reads a Cargo.toml's [[test]] tables, as path -> name
-// (path defaults to tests/<name>.rs), and whether cargo also finds tests/*.rs
-// on its own (autotests isn't false). A line scan, not a TOML parser: it
-// reads the plain key = "value" lines manifests use for these.
+// cargoTestTargets reads a Cargo.toml's [[test]] tables as path -> name, and whether autotests is on, with a line scan.
 func cargoTestTargets(manifest string) (declared map[string]string, auto bool) {
 	declared = map[string]string{}
 	auto = true
@@ -571,8 +541,7 @@ func cargoTestTargets(manifest string) (declared map[string]string, auto bool) {
 	return declared, auto
 }
 
-// nearestWith is the closest folder from dir up to the root holding one of
-// names, or "" if none does.
+// nearestWith is the closest folder from dir up to the root holding one of names, or "".
 func nearestWith(root, dir string, names []string) string {
 	for {
 		for _, n := range names {
@@ -587,10 +556,7 @@ func nearestWith(root, dir string, names []string) string {
 	}
 }
 
-// testRunner is the test command of the project in dir, or nil: pytest when
-// its project files or a conftest.py mention it, vitest or jest when
-// package.json depends on them (or ava, or mocha), or the runner built into
-// node, tsx or bun when its scripts use it.
+// testRunner is the test command of the project in dir, from its manifests, config files and scripts, or nil.
 func testRunner(root, dir, lang string) []string {
 	if dir == "" {
 		return nil
@@ -628,9 +594,7 @@ func testRunner(root, dir, lang string) []string {
 	return builtinRunner(pkg.Scripts)
 }
 
-// builtinRunner is the test runner that comes with node, tsx or bun, which
-// only package.json's scripts name: "node --test", with options before
-// --test or not. Only the runner is taken from a script, not its options.
+// builtinRunner is the runner built into node, tsx or bun, named only in package.json scripts; the script's options are dropped.
 func builtinRunner(scripts map[string]string) []string {
 	names := make([]string, 0, len(scripts))
 	for name := range scripts {
@@ -660,8 +624,7 @@ func builtinRunner(scripts map[string]string) []string {
 	return nil
 }
 
-// graphWithGone is projectGraph with deleted files in the graph. It isn't
-// kept: the next question is about other files.
+// graphWithGone is projectGraph with deleted files in it. It isn't kept: the next question is about other files.
 func graphWithGone(root string, gone map[string][]byte) (*Graph, error) {
 	tree, err := BuildTree(root, Options{MaxDepth: -1, ShowHidden: true, Stat: true})
 	if err != nil {
@@ -670,12 +633,7 @@ func graphWithGone(root string, gone map[string][]byte) (*Graph, error) {
 	return buildGraphWith(root, tree, true, false, gone), nil
 }
 
-// projectGraph builds the dependency graph of root, tests included; with
-// symbols, each file keeps its declarations' signatures. The last graph of
-// each kind is kept, and reused while no file under root was added,
-// removed, resized or modified (one with symbols serves either kind): the MCP server answers call after call on
-// one project, and walking the tree costs far less than parsing it. Not
-// safe for concurrent use; the server answers one call at a time.
+// projectGraph builds root's graph, reusing the last one while no file changed, for the MCP server. Not safe for concurrent use.
 func projectGraph(root string, symbols bool) (*Graph, error) {
 	tree, err := BuildTree(root, Options{MaxDepth: -1, ShowHidden: true, Stat: true})
 	if err != nil {
@@ -699,8 +657,7 @@ type cachedGraph struct {
 
 var graphCache = map[bool]cachedGraph{} // by symbols
 
-// fingerprint hashes root and every path below it with its size and
-// modification time.
+// fingerprint hashes root and every path below it with its size and modification time.
 func fingerprint(root string, n *Node) uint64 {
 	h := fnv.New64a()
 	fmt.Fprintln(h, root)
@@ -802,8 +759,7 @@ func printImpact(w io.Writer, g *Graph, res impactResult, all bool) {
 	}
 }
 
-// printAffected lists the code a change reaches: the direct dependents with
-// why, the rest counted unless all.
+// printAffected lists the code a change reaches: direct dependents with why, the rest counted unless all.
 func printAffected(w io.Writer, g *Graph, code []queryHit, direct int, all bool) {
 	fmt.Fprintf(w, "\nAffected: %s", plural(len(code), "file"))
 	if len(code) > 0 {
@@ -832,11 +788,7 @@ func printAffected(w io.Writer, g *Graph, code []queryHit, direct int, all bool)
 	}
 }
 
-// commandLine is c ready to paste, with at most 12 files unless all; any
-// note about the rest goes on its own line, so the command stays valid.
-// The folder to run it from goes on a line before it: "cd dir &&" isn't
-// valid in Windows PowerShell 5.1. ok is false when a path isn't shellSafe;
-// the tests are then listed by name, and --json still has the argv.
+// commandLine is c ready to paste, cd on its own line since PowerShell 5.1 has no &&; ok is false when a path isn't shellSafe.
 func commandLine(c testCmd, all bool) (lines []string, ok bool) {
 	per := 1 // arguments per test
 	if c.flag != "" {
@@ -875,9 +827,7 @@ func printCommand(w io.Writer, lines []string) {
 	}
 }
 
-// printGoTests writes the go test commands: one with -run for each package
-// narrowed to some of its tests, one for the packages to test whole. It
-// reports whether it wrote any; it doesn't when a path isn't shellSafe.
+// printGoTests writes the go test commands, narrowed ones first, and reports whether it wrote any (not if a path isn't shellSafe).
 func printGoTests(w io.Writer, res impactResult, all bool) bool {
 	lines, ok := commandLine(testCmd{Dir: ".", Argv: append([]string{"go", "test"}, res.GoPackages...), runner: 2}, all)
 	if !ok || len(res.GoPackages) == 0 {
@@ -907,9 +857,7 @@ func printGoTests(w io.Writer, res impactResult, all bool) bool {
 	return true
 }
 
-// printImpactTests lists the tests that reach a change: a go test command
-// for Go packages, pytest, vitest or jest commands where the project uses
-// them, and the other test files by name.
+// printImpactTests lists the tests that reach a change, as commands where the runner is known, else by name.
 func printImpactTests(w io.Writer, res impactResult, all bool) {
 	fmt.Fprintf(w, "\nTests: %s", plural(len(res.Tests), "file"))
 	if len(res.GoPackages) > 0 {

@@ -1,7 +1,6 @@
 version = 1
 
-# Tests get test-appropriate checks: permissions on throwaway temp folders,
-# for example, aren't a security issue there.
+# Tests get test-appropriate checks: permissions on throwaway temp folders aren't a security issue there.
 test_patterns = ["**/*_test.go"]
 
 # Repositories and packages the dev tools download aren't our code.

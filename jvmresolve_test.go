@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// TestJVMLinks: Java and Kotlin files link through their package, which
-// needs no import, and through imports by name, static and with .*.
+// TestJVMLinks: Java and Kotlin files link through their package, without an import, and through named, static and .* imports.
 func TestJVMLinks(t *testing.T) {
 	const main, test = "src/main/java/com/acme/", "src/test/java/com/acme/"
 	g := graphFor(t, map[string]string{
@@ -69,9 +68,7 @@ func TestJVMLinks(t *testing.T) {
 	}
 }
 
-// TestKotlinScopes: a name is only the package's where Kotlin would look
-// there, and enum classes, extensions and expect declarations are found by
-// their names.
+// TestKotlinScopes: a name is the package's only where Kotlin would look there; enum classes, extensions and expect are found.
 func TestKotlinScopes(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"src/Theme.kt": "package a\n\nenum class Theme { LIGHT }\n",
@@ -101,8 +98,7 @@ func TestKotlinScopes(t *testing.T) {
 	wantDeps(t, g, "common/P.kt")
 }
 
-// A file made to be slow isn't. Unbounded, "val val val" takes over 10 s at this
-// size; it's small enough to stay quick under the race detector.
+// A hostile file isn't slow: unbounded, "val val val" takes over 10 s at this size, which stays quick under -race.
 func TestJVMHostileFile(t *testing.T) {
 	for _, word := range []string{"val ", "val a 1. ", "class ", "fun <", "a."} {
 		start := time.Now()

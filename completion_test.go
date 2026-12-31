@@ -102,8 +102,7 @@ COMP_WORDS=("$@"); COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 )); _sprout; printf '%s\
 	}
 }
 
-// TestCompletionsCoverSubcommandFlags: every flag a subcommand's usage
-// names is in its completion table.
+// TestCompletionsCoverSubcommandFlags: every flag a subcommand's usage names is in its completion table.
 func TestCompletionsCoverSubcommandFlags(t *testing.T) {
 	flagName := regexp.MustCompile(`--([a-z][a-z-]*)`)
 	for _, sc := range subcommands {

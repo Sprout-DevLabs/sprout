@@ -24,8 +24,7 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
-  # The jobs above use go.mod's Go, the oldest supported; releases are built
-  # with the newest.
+  # The jobs above use go.mod's Go, the oldest supported; releases are built with the newest.
   test-stable-go:
     runs-on: ubuntu-latest
     steps:

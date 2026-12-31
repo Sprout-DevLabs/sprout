@@ -79,8 +79,7 @@ func TestSymlinkTarget(t *testing.T) {
 	}
 }
 
-// File names and link targets come from the repository: they mustn't reach
-// the terminal as escape sequences.
+// File names and link targets come from the repository: they mustn't reach the terminal as escape sequences.
 func TestTreeEscapesControlCharacters(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "evil\x1b[31mname"), nil, 0o600); err != nil {

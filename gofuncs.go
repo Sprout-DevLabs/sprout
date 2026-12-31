@@ -13,16 +13,9 @@ import (
 	"strings"
 )
 
-// Function-level impact inside one Go package. The graph links files, and
-// in a package of many files nearly every file reaches every other, so
-// every test reaches every change. Following declarations instead tells
-// which functions, and so which tests, a change actually reaches.
+// Function-level impact inside one Go package, where following files alone would say every test reaches every change.
 
-// goDecl is a top-level declaration and the package-level names its code
-// mentions. A method is keyed "T.name", and so is a call x.name() where x is
-// a receiver or parameter of this package's type T; any other x.name() is
-// ".name", which could be any type's method, as without type checking
-// there's no telling.
+// goDecl is a top-level declaration and the names it mentions: methods as "T.name", and ".name" where the type isn't known.
 type goDecl struct {
 	file, name string
 	refs       map[string]bool
@@ -42,8 +35,7 @@ func packageDecls(root, dir string, g *Graph) []goDecl {
 	return resolveMade(slices.Concat(each...))
 }
 
-// resolveMade names the type behind x.f() for an x := newT(...): "@newT.f"
-// becomes "T.f" when newT returns this package's T, else ".f".
+// resolveMade names the type behind x := newT(...): "@newT.f" becomes "T.f" when newT returns this package's T, else ".f".
 func resolveMade(decls []goDecl) []goDecl {
 	results := map[string]string{}
 	for _, d := range decls {
@@ -81,8 +73,7 @@ func fileDecls(root, rel string) []goDecl {
 		for name, node := range declNodes(d) {
 			refs := declRefs(node, top)
 			if strings.HasSuffix(file.Name.Name, "_test") {
-				// An external test names the package's functions and types
-				// as p.New, which looks like a method call: ".New".
+				// An external test names the package's functions and types as p.New, which looks like a method call: ".New".
 				for r := range refs {
 					if n, ok := strings.CutPrefix(r, "."); ok && ast.IsExported(n) {
 						refs[n] = true
@@ -100,8 +91,7 @@ func fileDecls(root, rel string) []goDecl {
 	return decls
 }
 
-// declRefs are the package-level names node mentions; top holds the file's
-// top-level declarations, to tell them from locals.
+// declRefs are the package-level names node mentions; top holds the file's own declarations, to tell them from locals.
 func declRefs(node ast.Node, top map[any]bool) map[string]bool {
 	refs := map[string]bool{}
 	typed := varTypes(node)
@@ -134,8 +124,7 @@ func declRefs(node ast.Node, top map[any]bool) map[string]bool {
 				return false
 			}
 		case *ast.Ident:
-			// Unresolved is another file's declaration; resolved to
-			// something other than a top-level declaration is a local.
+			// Unresolved is another file's declaration; resolved to anything but a top-level declaration is a local.
 			if x.Obj == nil || top[x.Obj.Decl] {
 				refs[x.Name] = true
 			}
@@ -146,10 +135,7 @@ func declRefs(node ast.Node, top map[any]bool) map[string]bool {
 	return refs
 }
 
-// varTypes maps a function's receiver, parameters and the locals it makes
-// as x := T{...}, x := &T{...} or var x T to the name of their type, where
-// it's one of this package's: so that x.f() can name the f it calls. A
-// local x := newT(...) maps to "@newT", for resolveMade to look up.
+// varTypes maps receivers, parameters and locals to their type's name in this package, or "@newT" for x := newT(...).
 func varTypes(node ast.Node) map[*ast.Object]string {
 	fd, ok := node.(*ast.FuncDecl)
 	if !ok {
@@ -184,8 +170,7 @@ func varTypes(node ast.Node) map[*ast.Object]string {
 	return typed
 }
 
-// assignTypes adds the locals x := defines to typed: T for T{...} or
-// &T{...}, "@f" for f(...).
+// assignTypes adds the locals x := defines to typed: T for T{...} or &T{...}, "@f" for f(...).
 func assignTypes(x *ast.AssignStmt, typed map[*ast.Object]string) {
 	if x.Tok != token.DEFINE {
 		return
@@ -225,8 +210,7 @@ func literalType(e ast.Expr) ast.Expr {
 	return nil
 }
 
-// declNodes keys what d declares: a function, a method ("T.name"), or each
-// type, var and const.
+// declNodes keys what d declares: a function, a method ("T.name"), or each type, var and const.
 func declNodes(d ast.Decl) map[string]ast.Node {
 	nodes := map[string]ast.Node{}
 	switch d := d.(type) {
@@ -253,11 +237,7 @@ func declNodes(d ast.Decl) map[string]ast.Node {
 	return nodes
 }
 
-// stdMethods are the methods the standard library calls on values it's
-// given, so no call to them shows up in the code: fmt calls String,
-// encoding/json calls MarshalJSON, sort calls Less. Each line is one or more
-// interfaces; a method too common to mean much alone is written name+other,
-// and counts only on a type that also has the other.
+// stdMethods are methods the standard library calls unseen (fmt calls String); name+other only counts on a type that has both.
 var stdMethods = func() map[string][]string {
 	m := map[string][]string{}
 	for _, w := range strings.Fields(`
@@ -282,17 +262,14 @@ var stdMethods = func() map[string][]string {
 	return m
 }()
 
-// stdCalls reports whether the standard library may call method m of type
-// t, given the package's declarations.
+// stdCalls reports whether the standard library may call method m of type t, given the package's declarations.
 func stdCalls(t, m string, declared map[string]bool) bool {
 	return slices.ContainsFunc(stdMethods[m], func(with string) bool {
 		return with == "" || declared[t+"."+with]
 	})
 }
 
-// implicitType is the type whose values may have method key "T.M" called
-// where no call names it, through an interface this repository or the
-// standard library declares. It's "" when there's none.
+// implicitType is T for a method key "T.M" that may be called through an interface, where no call names it, else "".
 func (g *Graph) implicitType(key string, declared map[string]bool) string {
 	t, m, ok := strings.Cut(key, ".")
 	if !ok || t == "" {
@@ -304,10 +281,7 @@ func (g *Graph) implicitType(key string, declared map[string]bool) string {
 	return ""
 }
 
-// calledOutside reports whether another module may call something in hit
-// that the package in dir declares: it uses other modules, whose interfaces
-// Sprout doesn't read, and an exported method is hit. Test suites, which
-// call methods by reflection, are the usual case.
+// calledOutside reports whether another module may call an exported method in hit, as test suites do by reflection.
 func (g *Graph) calledOutside(dir string, decls []goDecl, hit map[string]bool) bool {
 	return g.goOutside[dir] && slices.ContainsFunc(decls, func(d goDecl) bool {
 		_, m, ok := strings.Cut(d.name, ".")
@@ -315,9 +289,7 @@ func (g *Graph) calledOutside(dir string, decls []goDecl, hit map[string]bool) b
 	})
 }
 
-// reaching is every declaration in decls that mentions a seed, directly or through other declarations, seeds included. A method that can
-// be called through an interface is also reached by mentioning its type:
-// whatever makes the value that ends up in the interface does.
+// reaching is every declaration that mentions a seed, directly or not; interface methods are also reached through their type.
 func reaching(g *Graph, decls []goDecl, seeds []string) map[string]bool {
 	declared := map[string]bool{}
 	for _, d := range decls {
@@ -354,11 +326,9 @@ func reaching(g *Graph, decls []goDecl, seeds []string) map[string]bool {
 	return hit
 }
 
-// refHits reports whether reference r is to something in hit. An untyped
-// x.name(), or a call on a type that doesn't declare name itself (promoted
-// from a field, or an interface's), counts for any hit method of that name.
-// ponytail: those still match by name alone; type checking would pin them.
+// refHits reports whether reference r is to something in hit; a call on an unknown type counts for any method of that name.
 func refHits(r string, hit, methods, declared map[string]bool) bool {
+	// ponytail: those match by name alone; type checking would pin them.
 	i := strings.LastIndex(r, ".")
 	switch {
 	case i < 0:
@@ -382,11 +352,7 @@ func isGoTest(d goDecl) bool {
 	return false
 }
 
-// testsReaching are the tests in decls that reach hit, or nil when there's
-// little narrowing to do: more than half of them do, none do (then trust
-// the file graph), or TestMain or init does, which run before every test and
-// may register code that tests reach without naming it. reach and of count
-// them, to say why when there's no narrowing.
+// testsReaching are the tests that reach hit, or nil to run them all: when most do, none do, or TestMain or init may.
 func testsReaching(decls []goDecl, hit map[string]bool) (run []string, reach, of int) {
 	if hit["TestMain"] || hit["init"] {
 		return nil, 0, 0
@@ -400,8 +366,7 @@ func testsReaching(decls []goDecl, hit map[string]bool) (run []string, reach, of
 			}
 		}
 	}
-	// ponytail: a -run listing most of the tests saves little and reads
-	// worse than the plain package; narrow only when it halves them.
+	// ponytail: a -run listing most of the tests saves little, so only narrow when it halves them.
 	if len(run) == 0 || len(run) > len(all)/2 {
 		return nil, len(run), len(all)
 	}
@@ -417,10 +382,7 @@ func goPkg(dir string) string {
 	return "./" + dir
 }
 
-// goTestRun narrows go test, package by package, to the tests that reach
-// the changed Go files' declarations, or symbol alone when given: in the
-// changed packages, and in the packages importing them directly. whole says,
-// for a package it doesn't narrow, why.
+// goTestRun narrows go test to the tests reaching the changed declarations, or symbol; whole says why a package isn't narrowed.
 func goTestRun(root string, g *Graph, changed []string, symbol string, affected []queryHit) (run map[string][]string, whole map[string]string) {
 	dirs := map[string]bool{}
 	for _, rel := range changed {
@@ -468,10 +430,7 @@ func goTestRun(root string, g *Graph, changed []string, symbol string, affected 
 	return run, whole
 }
 
-// directImporters are the affected Go packages that reach the changed
-// packages only directly. One that also reaches them through another
-// affected package can have tests affected without naming anything changed,
-// so it's tested whole.
+// directImporters are the packages reaching the changed ones only directly; the others' tests may be affected without naming a change.
 func directImporters(g *Graph, changed map[string]bool, affected []queryHit) []string {
 	isAffected := map[string]bool{}
 	for _, h := range affected {
@@ -503,9 +462,7 @@ func directImporters(g *Graph, changed map[string]bool, affected []queryHit) []s
 	return out
 }
 
-// symbolImpact is what changing one declaration reaches: the files of its
-// package with declarations that reach it, the files of other packages that
-// use one of those, and what depends on them in turn.
+// symbolImpact is the files that changing one declaration reaches, in its package, in others, and in what depends on those.
 func symbolImpact(root string, g *Graph, id FileID, symbol string, depth int) []queryHit {
 	rel, dir := g.Files[id].Rel, path.Dir(g.Files[id].Rel)
 	decls := packageDecls(root, dir, g)
@@ -556,9 +513,7 @@ func symbolImpact(root string, g *Graph, id FileID, symbol string, depth int) []
 	return kept
 }
 
-// filesReaching are the files with declarations in hit, the changed file
-// rel included (its other functions may call the symbol), in order, with
-// those declarations' names, and whether one uses a seed itself.
+// filesReaching are the files with declarations in hit, rel included, with those names, and whether one uses a seed itself.
 func filesReaching(decls []goDecl, rel string, seeds []string, hit map[string]bool) (files []string, names map[string][]string, direct map[string]bool) {
 	names, direct = map[string][]string{}, map[string]bool{}
 	declared := map[string]bool{}
@@ -593,12 +548,9 @@ func filesReaching(decls []goDecl, rel string, seeds []string, hit map[string]bo
 	return files, names, direct
 }
 
-// mentionImpact is --symbol outside Go, where Sprout doesn't trace code
-// function by function: the files depending on id that mention symbol as a
-// word, and what depends on them.
-// ponytail: a mention, not a resolved use: a comment or a local of the same
-// name counts too, erring towards more tests.
+// mentionImpact is --symbol outside Go: the files depending on id that mention symbol, and what depends on them.
 func mentionImpact(root string, g *Graph, id FileID, symbol string, depth int) []queryHit {
+	// ponytail: a mention, not a resolved use, so a comment counts too; it errs towards more tests.
 	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(symbol) + `\b`)
 	seen := map[FileID]bool{id: true}
 	var direct []FileID
@@ -623,8 +575,7 @@ func mentionImpact(root string, g *Graph, id FileID, symbol string, depth int) [
 	return hits
 }
 
-// declaresWord reports whether one of the declarations Sprout reads in a
-// non-Go file has name in its signature.
+// declaresWord reports whether a declaration in a non-Go file has name in its signature.
 func declaresWord(root, rel, name string) bool {
 	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 	if err != nil {
@@ -640,8 +591,7 @@ func declaresWord(root, rel, name string) bool {
 	return false
 }
 
-// exportedKeys are the names in hit another package can use, keyed as its
-// references are: ".Name", for pkg.Name and x.Name() alike.
+// exportedKeys are the names in hit another package can use, keyed as its references are: ".Name".
 func exportedKeys(hit map[string]bool) map[string]bool {
 	keys := map[string]bool{}
 	for name := range hit {
@@ -652,9 +602,7 @@ func exportedKeys(hit map[string]bool) map[string]bool {
 	return keys
 }
 
-// importersUsing are the files of other packages that depend on dir's and
-// mention one of keys, with the names they mention. A method call counts
-// too, which the graph's reasons don't see: x.Name() on a type from dir.
+// importersUsing are other packages' files that depend on dir and mention one of keys, method calls included, with those names.
 func importersUsing(root string, g *Graph, dir string, keys map[string]bool) ([]FileID, map[FileID][]string) {
 	seen := map[FileID]bool{}
 	var importers []FileID
@@ -690,8 +638,7 @@ func importersUsing(root string, g *Graph, dir string, keys map[string]bool) ([]
 	return files, used
 }
 
-// symbolKeys are the keys of what the Go file rel declares as name: a
-// function, type or variable, or methods, as Name or Type.Name.
+// symbolKeys are the keys of what Go file rel declares as name, which can be Name or Type.Name.
 func symbolKeys(decls []goDecl, rel, name string) []string {
 	var keys []string
 	for _, d := range decls {

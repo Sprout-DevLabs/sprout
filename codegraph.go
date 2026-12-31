@@ -20,30 +20,19 @@ import (
 	"sync"
 )
 
-// The analyzers here read source files and turn them into the Graph in
-// graph.go: which files exist, their top-level declarations, and which files
-// depend on which. Go is parsed with the standard library; other languages
-// use line-oriented patterns, which cover the common declaration and import
-// forms without a parser dependency.
-//
-// JS and TS imports skip comments and span lines, and resolve through
-// tsconfig paths and workspace packages; Vue, Svelte, Astro and MDX files
-// are read as the scripts inside them (jsresolve.go).
+// The analyzers: they turn source files into the Graph in graph.go, parsing Go with the standard library and the rest line by line.
 
 const maxSourceSize = 512 << 10
 
 var maxGraphFiles = 50000 // a variable for tests
 
-// Test code lives in test files or test directories, by each language's
-// convention. Fixtures, examples and vendored code aren't the project's own
-// code, so they stay out of the graph.
+// Test code, by each language's convention. Fixtures, examples and vendored code stay out of the graph.
 var (
 	testDirs  = map[string]bool{"test": true, "tests": true, "__tests__": true}
 	graphSkip = map[string]bool{"testdata": true, "examples": true, "example": true, "fixtures": true, "vendor": true, "third_party": true}
 )
 
-// inDir reports whether any directory in rel's path is in dirs. It runs for
-// every file in the tree, so it doesn't allocate.
+// inDir reports whether any directory in rel's path is in dirs. It runs for every file, so it doesn't allocate.
 func inDir(rel string, dirs map[string]bool) bool {
 	dir := path.Dir(rel)
 	for dir != "." && dir != "" {
@@ -63,8 +52,7 @@ func inDir(rel string, dirs map[string]bool) bool {
 func isTestRel(rel string) bool {
 	base := path.Base(rel)
 	if strings.HasSuffix(base, ".go") {
-		// In Go only _test.go files are tests: test/ folders and test_*.go
-		// hold shared helpers and e2e frameworks that other code imports.
+		// In Go only _test.go files are tests: test/ folders and test_*.go hold helpers that other code imports.
 		return strings.HasSuffix(base, "_test.go")
 	}
 	if l := langOf(base); (l == "java" || l == "kt") && isJVMTest(rel) {
@@ -83,11 +71,7 @@ type fileFacts struct {
 	jvm     *jvmFacts // Java and Kotlin files; the same
 }
 
-// jsConfigPath maps a config path relative to root to a readable file, or "".
-// Inherited configs may sit above root, as a monorepo's base tsconfig does,
-// but not outside the enclosing git repository (root itself outside one),
-// even through symlinks: a cloned project must not choose files to read
-// from elsewhere on the machine. A FIFO, device or oversized file is never read.
+// jsConfigPath maps a config path to a readable regular file, or "". Security: never outside the git repository, even through symlinks.
 func jsConfigPath(root string) func(string) string {
 	resolved, err := resolveRoot(root)
 	if err != nil {
@@ -114,18 +98,12 @@ func jsConfigPath(root string) func(string) string {
 	}
 }
 
-// buildGraph analyzes the source files in t. With tests, test files join
-// the graph too, so each file's tests can be found; --entry and --ai don't
-// need them and skip reading them, which on Go-heavy repos is a third of
-// the parsing. With symbols, each file keeps its declarations' signatures,
-// which only --ai prints.
+// buildGraph analyzes the source files in t; tests adds the test files (a third of the parsing on Go-heavy repos), symbols the signatures.
 func buildGraph(root string, t *Tree, tests, symbols bool) *Graph {
 	return buildGraphWith(root, t, tests, symbols, nil)
 }
 
-// buildGraphWith is buildGraph with deleted files in the graph too, so
-// what still depends on them can be found. gone maps their paths to what
-// they held, which Go, Java and Kotlin need: they link to what files declare.
+// buildGraphWith is buildGraph plus deleted files, so what depends on them is found; gone maps their paths to their old contents.
 func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][]byte) *Graph {
 	src := graphSources(t, tests)
 	nodes := src.nodes
@@ -184,8 +162,7 @@ func buildGraphWith(root string, t *Tree, tests, symbols bool, gone map[string][
 	return g
 }
 
-// sources are what a graph is built from: the source files, and the
-// manifests and configs that say how their imports resolve.
+// sources are what a graph is built from: source files, and the manifests and configs that say how imports resolve.
 type sources struct {
 	nodes, goMods                           []*Node
 	jsConfigs, jsManifests, pyRoots, cargos []string
@@ -228,10 +205,7 @@ func graphSources(t *Tree, tests bool) sources {
 	return s
 }
 
-// parseMemory sets the garbage collector for parsing files, and returns
-// what restores it. Parsing allocates heavily and briefly; trade some memory
-// for less GC, up to a soft limit: in Kubernetes, 13k files peak at ~110 MB
-// live, and the limit halves peak memory (450 MB to 240 MB) at the same speed.
+// parseMemory trades memory for less GC while parsing, up to a soft limit (Kubernetes: 450 to 240 MB peak, same speed), and returns the undo.
 func parseMemory(files int) (restore func()) {
 	gc := debug.SetGCPercent(400)
 	limit := debug.SetMemoryLimit(-1)
@@ -264,9 +238,7 @@ func inParallel(n int, f func(i int)) {
 	wg.Wait()
 }
 
-// explainer answers Graph.Why by re-reading the two files: for Go, the
-// names one uses from the other; for the rest, the import that resolved to
-// it. Graph.Files[i] is nodes[i]. It's safe for concurrent use.
+// explainer answers Graph.Why by re-reading the two files. Graph.Files[i] is nodes[i]; it's safe for concurrent use.
 func explainer(t *Tree, nodes []*Node, r resolver, gone map[string][]byte) func(from, to FileID) (string, []string) {
 	// A query asks about many edges into or out of one file: parse each file once.
 	var mu sync.Mutex
@@ -357,9 +329,7 @@ func importsOf(r resolver, lang, from, to string, specs []string) []string {
 	return found
 }
 
-// goReason is what Go file from uses from to: the names it declares, used
-// directly within one package or through an import, with the import path
-// when no name can be pinned down.
+// goReason is the names Go file from uses from to, with the import path when no name can be pinned down.
 func goReason(r resolver, from, to string, ff, tf *goFacts) (string, []string) {
 	declared := map[string]bool{}
 	for _, d := range tf.declares {
@@ -404,10 +374,7 @@ func goReason(r resolver, from, to string, ff, tf *goFacts) (string, []string) {
 	return "", nil
 }
 
-// methodsCalled are the methods tf declares on a type from elsewhere in the
-// package that ff calls, like func (r resolver) probe() called as r.probe():
-// changing one breaks the caller as surely as a function would. Methods on
-// tf's own types are covered by naming the type.
+// methodsCalled are the methods ff calls that tf declares on another file's type; those on tf's own types are covered by the type's name.
 func methodsCalled(ff, tf *goFacts, declared map[string]bool) []string {
 	var names []string
 	for _, m := range tf.methods {
@@ -427,8 +394,7 @@ func someOf(names []string) string {
 	return strings.Join(names[:3], ", ") + fmt.Sprintf(" +%d more", len(names)-3)
 }
 
-// parseSource reads one file and resolves what it can on its own. The
-// resolver is read-only, so this is safe to run concurrently.
+// parseSource reads one file and resolves what it can on its own. The resolver is read-only, so it can run concurrently.
 func parseSource(n *Node, fsPath string, wantSymbols bool, r resolver) fileFacts {
 	var f fileFacts
 	src, ok := readSource(n, fsPath)
@@ -467,13 +433,10 @@ func parseSource(n *Node, fsPath string, wantSymbols bool, r resolver) fileFacts
 	return f
 }
 
-// sourcePath is a call whose first argument is a path to a JavaScript,
-// TypeScript or Python file, with a folder in it. Paths elsewhere, as in
-// files: ["src/index.ts"], are as often a test's sample data.
+// sourcePath is a call whose first argument is a path to a JS, TS or Python file in a folder; paths elsewhere are often sample data.
 var sourcePath = regexp.MustCompile(`\w\(\s*["']([\w@.-]+(?:/[\w@.\[\]()+-]+)+\.(?:[cm]?[jt]sx?|vue|svelte|astro|py))["']`)
 
-// namedPaths are the source files a JavaScript or Python test names in a
-// string, to read, compile or run rather than import.
+// namedPaths are the source files a JS or Python test names in a string, to read or run rather than import.
 func namedPaths(lang string, src []byte) []string {
 	if lang != "js" && lang != "py" {
 		return nil
@@ -488,8 +451,7 @@ func namedPaths(lang string, src []byte) []string {
 	return paths
 }
 
-// namedFile is the file p names in a test: from the test's folder, or from
-// the folder tests are run in, one above it. "" when there's none.
+// namedFile is the file p names in a test, from the test's folder or one above it, or "".
 func (r resolver) namedFile(from, p string) string {
 	for dir := path.Dir(from); ; dir = path.Dir(dir) {
 		if f := path.Join(dir, p); r.exists[f] {
@@ -530,8 +492,7 @@ func langOf(name string) string {
 
 // ---------- Go ----------
 
-// goFacts is what a Go file declares and references. Edges come from it
-// once every file is parsed, because they depend on what other files declare.
+// goFacts is what a Go file declares and references. Edges wait until every file is parsed: they depend on other files' declarations.
 type goFacts struct {
 	pkg       string
 	broken    bool            // it doesn't parse: these are what could be read
@@ -546,9 +507,7 @@ type goFacts struct {
 
 type goImport struct{ path, name string } // name is "" unless the import is renamed
 
-// parseGoFile parses a Go file, keeping what it can of one that doesn't
-// parse: a file being edited still declares and uses most of what it did.
-// It's nil for a file without even a package clause.
+// parseGoFile keeps what it can of a file that doesn't parse, as in the middle of an edit; nil without even a package clause.
 func parseGoFile(fset *token.FileSet, filename string, src []byte) (file *ast.File, broken bool) {
 	file, err := parser.ParseFile(fset, filename, src, parser.AllErrors)
 	if file == nil || err != nil && (file.Name == nil || file.Name.Name == "" || file.Name.Name == "_") {
@@ -557,8 +516,7 @@ func parseGoFile(fset *token.FileSet, filename string, src []byte) (file *ast.Fi
 	return file, err != nil
 }
 
-// goDecls parses a Go file for its declarations (with signatures when
-// wantSymbols) and its references.
+// goDecls parses a Go file for its declarations (with signatures when wantSymbols) and its references.
 func goDecls(filename string, src []byte, wantSymbols bool) ([]string, *goFacts) {
 	fset := token.NewFileSet()
 	// Scopes are resolved so a local can be told from a package-level name.
@@ -575,11 +533,7 @@ func goDecls(filename string, src []byte, wantSymbols bool) ([]string, *goFacts)
 	return goSignatures(fset, file), gf
 }
 
-// goImports records file's imports in gf and returns the names they may be
-// referred to by. Only selectors that could be on an imported package are
-// kept: every file's selectors are held until linking, so this bounds
-// memory. If a package's name isn't guessable from its path, its import
-// falls back to depending on the whole package, so nothing is lost.
+// goImports records file's imports in gf and returns the names they may go by, so only selectors on those are kept in memory.
 func goImports(file *ast.File, gf *goFacts) map[string]bool {
 	pkgNames := map[string]bool{}
 	for _, imp := range file.Imports {
@@ -624,9 +578,7 @@ func goDeclares(file *ast.File, gf *goFacts) {
 	}
 }
 
-// goSignatures are file's function and type signatures: exported API
-// first; a program's unexported functions come after, since in package
-// main nothing is exported.
+// goSignatures are file's function and type signatures, exported first; in package main nothing is exported.
 func goSignatures(fset *token.FileSet, file *ast.File) []string {
 	var symbols, private []string
 	for _, d := range file.Decls {
@@ -656,15 +608,13 @@ func goSignatures(fset *token.FileSet, file *ast.File) []string {
 	return append(symbols, private...)
 }
 
-// goRefs records what file refers to in gf: the package-level names it
-// uses, every x.Name selector's Name, and pkg.Name on imported packages.
+// goRefs records in gf the package-level names file uses, every selector's Name, and pkg.Name on imported packages.
 func goRefs(file *ast.File, gf *goFacts, pkgNames map[string]bool) {
 	var visit func(ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.Ident:
-			// A package-level name: another file's (unresolved here), or
-			// this file's. Anything else resolved is a local or parameter.
+			// A package-level name: another file's (unresolved here) or this file's. Anything else resolved is a local or parameter.
 			if x.Obj == nil || file.Scope.Objects[x.Name] == x.Obj {
 				gf.uses[x.Name] = true
 			}
@@ -708,8 +658,7 @@ func recvType(recv *ast.FieldList) string {
 	return typeName(recv.List[0].Type)
 }
 
-// typeName is the name of a type of this package: T for T, *T or T[K], and
-// "" for anything else, such as pkg.T or []T.
+// typeName is the name of a type of this package: T for T, *T or T[K], and "" for others, such as pkg.T or []T.
 func typeName(t ast.Expr) string {
 	if star, ok := t.(*ast.StarExpr); ok {
 		t = star.X
@@ -726,14 +675,7 @@ func typeName(t ast.Expr) string {
 	return ""
 }
 
-// linkGo adds the Go edges, file to file:
-//
-//   - same package: a file depends on the files in its directory and
-//     package that declare the names it uses (tests may also use test files);
-//   - imports: a file depends on the files in the imported package that
-//     declare the names it selects (pkg.Name). Blank and dot imports, and
-//     imports whose selectors match nothing we parsed, depend on the whole
-//     package, so no dependency is lost.
+// linkGo links each Go file to the files declaring the names it uses, in its package and in the ones it imports.
 func linkGo(b *graphBuilder, facts []fileFacts, r resolver) {
 	x := indexGo(b, facts, r)
 	methods := goMethodsElsewhere(b, facts, x)
@@ -749,9 +691,7 @@ func linkGo(b *graphBuilder, facts []fileFacts, r resolver) {
 	}
 }
 
-// goDispatch is what tells whether a Go method could be called through an
-// interface: the methods of the project's own interfaces, and the folders
-// of packages importing modules Sprout doesn't read.
+// goDispatch is what tells whether a method could be called through an interface: the project's own ones, and packages using unread modules.
 func goDispatch(g *Graph, facts []fileFacts, r resolver) (ifaces, outside map[string]bool) {
 	ifaces, outside = map[string]bool{}, map[string]bool{}
 	// testify's assertions, in most tests, call nothing but String and Error.
@@ -774,10 +714,7 @@ func goDispatch(g *Graph, facts []fileFacts, r resolver) (ifaces, outside map[st
 	return ifaces, outside
 }
 
-// goIndex is what linkGo looks names up in, built once. Declarations are
-// kept per package, keyed by directory and package name, so each
-// identifier costs one short-string lookup: linking visits every
-// identifier in every file.
+// goIndex is what linkGo looks names up in, per package, so each identifier costs one short-string lookup.
 type goIndex struct {
 	owner     map[string]goOwners            // declared in non-test files
 	testOwner map[string]goOwners            // declared in test files
@@ -828,8 +765,7 @@ func indexGo(b *graphBuilder, facts []fileFacts, r resolver) *goIndex {
 	return x
 }
 
-// linkSamePackage links id to the files of its own package declaring the
-// names it uses; a test may also use test files' names.
+// linkSamePackage links id to the files of its own package declaring names it uses; a test may use test files' names.
 func (x *goIndex) linkSamePackage(b *graphBuilder, id FileID, gf *goFacts, k string) {
 	same, sameTests, again := x.owner[k], x.testOwner[k], x.again[k]
 	for name := range gf.uses {
@@ -846,10 +782,7 @@ func (x *goIndex) linkSamePackage(b *graphBuilder, id FileID, gf *goFacts, k str
 	}
 }
 
-// linkImports links id to the files of the packages it imports that
-// declare the names it selects (pkg.Name); a blank or dot import, or one
-// whose selectors match nothing, links the whole package. It returns the
-// folders of the packages imported.
+// linkImports links id to the imported files declaring names it selects, or the whole package if none match, and returns the folders.
 func (x *goIndex) linkImports(b *graphBuilder, id FileID, gf *goFacts) (dirs map[string]bool) {
 	dirs = map[string]bool{}
 	local := map[string]string{} // name the file refers to a package by -> its dir
@@ -914,16 +847,9 @@ func linkMethodCalls(b *graphBuilder, id FileID, called map[string]bool, methods
 // goOwners maps the names a Go package declares to the file declaring each.
 type goOwners map[string]FileID
 
-// goMethodsElsewhere indexes, by package and method name, the non-test
-// files declaring methods on a type from another file of their package,
-// like cobra's flag_groups.go adding methods to Command. Nothing names such
-// a file, so x.Method() calls are what link to it, and the type's own file
-// is linked to it too: code can have a value of the type, and so call the
-// method, without importing the package. Methods beside their type are
-// reached through the type.
-// ponytail: calls match by method name, so a common one (String, Equal)
-// can link a file that calls it on another type; type checking would fix it.
+// goMethodsElsewhere indexes files adding methods to another file's type (cobra's flag_groups.go): only x.Method() calls link to them.
 func goMethodsElsewhere(b *graphBuilder, facts []fileFacts, x *goIndex) map[string]map[string][]FileID {
+	// ponytail: calls match by method name, so a common one (String) can link too much; type checking would fix it.
 	methods := map[string]map[string][]FileID{}
 	for i, f := range facts {
 		gf := f.goFacts
@@ -948,9 +874,7 @@ func goMethodsElsewhere(b *graphBuilder, facts []fileFacts, x *goIndex) map[stri
 	return methods
 }
 
-// guessPkgNames are the likely package names for an import path: its last
-// element without a gopkg.in-style ".vN" suffix or a "go-" prefix, and for
-// a major-version path like example.com/bar/v2, also "bar".
+// guessPkgNames are the likely names for an import path: its last element without ".vN" or "go-", and "bar" for example.com/bar/v2.
 func guessPkgNames(importPath string) []string {
 	clean := func(name string) string {
 		if i := strings.IndexByte(name, '.'); i > 0 {
@@ -983,11 +907,7 @@ func goTypeKind(e ast.Expr) string {
 // goModule is one go.mod in the tree: its module path and directory.
 type goModule struct{ path, dir string }
 
-// goModules reads every go.mod in the tree, longest module path first, so
-// imports resolve in multi-module repositories (kubernetes' staging/, for
-// one), not just against the root module. When several declare the same
-// path, as test fixtures copying the project's go.mod do (cli/cli's CodeQL
-// tests), the shallowest one is the project.
+// goModules reads every go.mod, longest path first for multi-module repositories; of duplicates, the shallowest is the project's.
 func goModules(t *Tree, mods []*Node) []goModule {
 	sort.SliceStable(mods, func(i, j int) bool {
 		return strings.Count(mods[i].Rel, "/") < strings.Count(mods[j].Rel, "/")
@@ -1042,8 +962,7 @@ var importPatterns = map[string][]*regexp.Regexp{
 	},
 }
 
-// scanDecls finds a non-Go file's declarations (with wantSymbols) and the
-// import specs it names.
+// scanDecls finds a non-Go file's declarations (with wantSymbols) and the import specs it names.
 func scanDecls(lang string, src []byte, wantSymbols bool) (symbols, imports []string) {
 	for _, line := range strings.Split(string(src), "\n") {
 		for _, re := range declPatterns[lang] {
@@ -1069,9 +988,7 @@ func scanDecls(lang string, src []byte, wantSymbols bool) (symbols, imports []st
 	return symbols, imports
 }
 
-// trimDecl keeps a declaration's signature and drops its body or value:
-// it cuts at the first "{" or "=" outside brackets, so generic defaults
-// like <T = unknown> and default arguments survive.
+// trimDecl drops a declaration's body or value: it cuts at the first "{" or "=" outside brackets, so <T = unknown> survives.
 func trimDecl(s string) string {
 	depth := 0
 	cut := len(s)
@@ -1131,8 +1048,7 @@ type resolver struct {
 	rs        *rsProject
 }
 
-// goPackageDir maps a Go import path to the directory it lives in, if a
-// module in the tree provides it.
+// goPackageDir maps a Go import path to its directory, if a module in the tree provides it.
 func (r resolver) goPackageDir(importPath string) (string, bool) {
 	for _, m := range r.goModules {
 		if importPath == m.path || strings.HasPrefix(importPath, m.path+"/") {

@@ -81,8 +81,7 @@ func runTour(args []string, stdout, stderr io.Writer) int {
 	g := buildGraph(root, tree, false, false)
 	result := gatherTour(root, tree, g, visible, *limit)
 	if remote != "" {
-		// The clone is gone when tour ends: next steps work on the URL, or
-		// on a clone of your own.
+		// The clone is gone when tour ends: next steps work on the URL, or on a clone of your own.
 		result.Remote = remote
 		result.NextCommands = [][]string{{"sprout", remote, "--ai"}, {"sprout", remote, "-L", "2"}, {"git", "clone", cloneURL}}
 	}
@@ -98,9 +97,7 @@ func runTour(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// tourRoot is the folder to tour: arg itself, or a temporary clone when arg
-// is a repository URL (remote and cloneURL are set then; cleanup deletes
-// the clone). A non-zero code means it said why it can't.
+// tourRoot is the folder to tour: arg, or a temporary clone of it. A non-zero code means it said why it can't.
 func tourRoot(arg string, stderr io.Writer) (root, remote, cloneURL string, cleanup func(), code int) {
 	cleanup = func() {}
 	root = arg
@@ -124,16 +121,14 @@ func tourRoot(arg string, stderr io.Writer) (root, remote, cloneURL string, clea
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return fail("sprout: tour needs a directory")
 	}
-	// BuildTree reads this file before walking. Do not follow a link or
-	// block on a FIFO supplied as an ignore file by an untrusted project.
+	// BuildTree reads this file: don't follow a link or block on a FIFO supplied by an untrusted project.
 	if info, err := os.Lstat(filepath.Join(root, ".sproutignore")); err == nil && !info.Mode().IsRegular() {
 		return fail("sprout: tour requires .sproutignore to be a regular file, not a link or special file")
 	}
 	return root, remote, cloneURL, cleanup, 0
 }
 
-// tourFiles removes links and special files before any source or metadata
-// reads. The tree walk itself never descends into symlinked directories.
+// tourFiles removes links and special files before anything is read. The walk never enters symlinked directories.
 func tourFiles(t *Tree, n *Node) map[string]bool {
 	visible := map[string]bool{}
 	var prune func(*Node)
@@ -252,8 +247,7 @@ func tourReadingOrder(root string, t *Tree, g *Graph, visible map[string]bool) (
 
 var tourURLs = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"']+`)
 
-// An excerpt is repository prose, not a generated architecture claim.
-// Remove URL credentials/query values and this machine's private path prefix.
+// An excerpt is the repository's prose, so remove URL credentials, query values and this machine's path prefix.
 func tourExcerpt(text, root string) string {
 	text = tourURLs.ReplaceAllStringFunc(text, func(raw string) string {
 		u, err := url.Parse(raw)
@@ -270,8 +264,7 @@ func tourExcerpt(text, root string) string {
 	return text
 }
 
-// printable keeps repository-controlled names and prose from injecting
-// terminal escapes: control and format characters become spaces.
+// printable turns control and format characters into spaces, so a repository's text can't inject terminal escapes.
 func printable(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.In(r, unicode.Cf) {
@@ -307,8 +300,7 @@ func writeTourSummary(b *strings.Builder, r tourResult) {
 	if len(r.Projects) == 0 {
 		fmt.Fprintln(b, "Ecosystems: no recognized root manifest found.")
 	}
-	// One line per language: pyproject.toml and requirements.txt are one
-	// Python project, not two.
+	// One line per language: pyproject.toml and requirements.txt are one Python project, not two.
 	var langs []string
 	manifests, managers := map[string][]string{}, map[string][]string{}
 	for _, p := range r.Projects {
@@ -363,9 +355,7 @@ func writeTourNext(b *strings.Builder, commands [][]string, remote bool) {
 		fmt.Fprintln(b, "\nNext (run from the directory you toured; POSIX shell or PowerShell):")
 	}
 	for _, argv := range commands {
-		// Only the context path is repository-controlled. A path that isn't
-		// safe in every shell gets no suggestion rather than a quoting that
-		// is right in one shell and dangerous in another.
+		// The path comes from the repository: one that isn't safe in every shell gets no suggestion, since quoting differs between them.
 		parts := append([]string{}, argv...)
 		if len(parts) == 3 && parts[1] == "context" {
 			if !shellSafe(parts[2]) {
@@ -377,11 +367,7 @@ func writeTourNext(b *strings.Builder, commands [][]string, remote bool) {
 	}
 }
 
-// shellSafe reports whether s can be pasted into a POSIX shell, PowerShell
-// or cmd.exe as one plain argument: letters, digits and _ . / - only, and
-// not starting with -. Quoting differs between those shells (cmd.exe has
-// no single quotes at all), so paths from a repository that need quoting
-// are listed instead of offered as a command.
+// shellSafe reports whether s can be pasted unquoted into any shell: letters, digits and _ . / - only, not starting with -.
 func shellSafe(s string) bool {
 	return s != "" && s[0] != '-' && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-") == ""
 }
