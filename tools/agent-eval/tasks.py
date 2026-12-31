@@ -1,21 +1,4 @@
-"""Generate agent-eval tasks whose answers come from each language's own
-tooling (tools/accuracy's ground truth), not from Sprout.
-
-    python3 tools/agent-eval/tasks.py   -> tools/agent-eval/tasks.json
-
-Two kinds of question, each answered with a list of files:
-
-- importers: which files directly depend on FILE (import it, or use
-  something it declares)?
-- tests: which test files import FILE, directly or through other files?
-  Test files are named as their language expects (test_*.py, *.test.ts,
-  _test.go, Rust's tests/*.rs); helpers in test folders don't count.
-
-Files are picked so answers have 3-10 entries for importers and 2-12 for
-tests: big enough to need real search, small enough to list. Once
-tasks.json exists, its questions are kept and only the answers are
-recomputed, so results stay comparable when the ground truth is refined.
-"""
+"""Write tasks.json, answered by each language's own tooling and not Sprout. Existing questions are kept; answers are recomputed."""
 
 import json
 import os
@@ -36,8 +19,7 @@ ROOTS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "index.ts", "index.js"}
 
 
 def is_test_file(rel):
-    """A test by its language's naming convention: helpers and fixtures
-    living in a tests folder (conftest.py, tests/utils/...) aren't tests."""
+    """A test by its language's naming convention; helpers in a tests folder (conftest.py) aren't tests."""
     base, parts = os.path.basename(rel), rel.split("/")
     if base.endswith(".py"):
         return base.startswith("test_") or base.endswith("_test.py")
@@ -49,8 +31,7 @@ def is_test_file(rel):
 
 
 def truth_graph(repo, lang):
-    """The repository's folder, file -> files it depends on (from the
-    language's own tooling), and its test files."""
+    """The repository's folder, file -> files it depends on (from the language's own tooling), and its test files."""
     repos = {r["name"]: r for r in json.load(open(os.path.join(ACC, "repos.json")))}
     d = accuracy.fetch(repos[repo])
     graph_file = os.path.join(CACHE, "out", repo + ".graph.json")

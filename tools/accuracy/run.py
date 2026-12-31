@@ -1,14 +1,4 @@
-"""Score Sprout's dependency graph against each language's own tooling.
-
-    python3 tools/accuracy/run.py              # every repository in repos.json
-    python3 tools/accuracy/run.py ky click     # just these
-    python3 tools/accuracy/run.py --check      # fail if any score is below baseline.json
-    python3 tools/accuracy/run.py --update     # write the scores to baseline.json
-
-Repositories are fetched at their pinned commit into tools/accuracy/.cache.
-Each missed and wrong link is written to .cache/out/<repo>-<lang>.txt.
-Needs Go, Node, Python 3.11+ and a JDK (17+); see README.md for what each number means.
-"""
+"""Score Sprout's graph against each language's own tooling: run.py [repo ...] [--check | --update], see README.md."""
 
 import collections
 import json
@@ -26,9 +16,7 @@ LANGS = {"js": "TS/JS", "py": "Python", "go": "Go", "rs": "Rust", "java": "Java"
 
 
 def tool(name):
-    """The absolute path of a program on PATH, so subprocess calls don't
-    depend on how a bare name is looked up; exits with a clear message if
-    it isn't installed."""
+    """The absolute path of a program on PATH; exits with a clear message if it isn't installed."""
     found = shutil.which(name)
     if not found:
         sys.exit(f"{name} not found on PATH; tools/accuracy needs Go, Node, a JDK (17+) and git")

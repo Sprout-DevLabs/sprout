@@ -1,22 +1,4 @@
-"""Does Sprout help a coding agent? Runs each task in tasks.json with Claude
-Code in headless mode, in three arms:
-
-- baseline: only its read tools (Read, Grep, Glob);
-- sprout: the same tools plus Sprout's MCP server, never mentioned;
-- sprout-hint: the same, plus one line saying Sprout is there and what for,
-  as a project's CLAUDE.md would.
-
-The task prompt is the same in every arm.
-
-    python3 tools/agent-eval/run.py --sprout /path/to/sprout [--runs N] [--model sonnet]
-        [--kind tests] [--arms baseline sprout] [--only ID ...] [--label NOTE]
-
-Each run is scored on the files it lists against the ground truth (recall,
-precision), with the tool calls, tokens, turns, time and cost Claude Code
-reports. Results append to results.jsonl; summarize.py makes the tables.
-The agent only gets read tools; nothing in the repositories is changed.
-Runs use your Claude Code account.
-"""
+"""Does Sprout help a coding agent? Runs tasks.json with Claude Code, with and without Sprout: see README.md and --help."""
 
 import argparse
 import json
@@ -75,8 +57,7 @@ def score(got, want):
 
 
 def claude_args(task, arm, claude, sprout, model, max_turns):
-    """The claude command line for one run, and the MCP config file to
-    delete afterwards (None for the baseline)."""
+    """The claude command line for one run, and the MCP config file to delete afterwards (None for the baseline)."""
     tools = list(READ_TOOLS)
     args = [claude, "-p", prompt(task), "--output-format", "stream-json", "--verbose", "--model", model,
             "--max-turns", str(max_turns), "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
@@ -94,8 +75,7 @@ def claude_args(task, arm, claude, sprout, model, max_turns):
 
 
 def read_stream(stdout):
-    """From Claude Code's stream-json output: the final result event, which
-    MCP servers connected, and how often each tool was called."""
+    """The final result event, the MCP servers connected and the calls per tool, from Claude Code's stream-json."""
     result, servers, calls = None, {}, {}
     for line in stdout.splitlines():
         try:

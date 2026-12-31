@@ -41,12 +41,41 @@ and a wrong one adds noise.
 | Language | Ground truth | Strength |
 |---|---|---|
 | TS/JS | The TypeScript compiler: `preProcessFile` for imports, `resolveModuleName` with the nearest `tsconfig.json`/`jsconfig.json`. Workspace packages are linked into `node_modules` first, as a package manager would. Scripts in Vue, Svelte, Astro and MDX files are found by each one's own compiler. | Exact. Aliases defined only by a framework or bundler (SvelteKit, Vite) are given in `repos.json`, since the compiler can't see them. Without a configured strategy, resolution follows `bundler` rules. |
-| Python | Python's `ast` for imports; a written rule for which file an import means (see `truth/py.py`): source roots are the repository root, every folder with a `pyproject.toml`/`setup.py`/`setup.cfg`, and their `src/`. | Imports are exact. Python has no static resolver, so the file mapping is the best static answer, not a compiler's. Code is never run. |
+| Python | Python's `ast` for imports; a written rule for which file an import means (below): source roots are the repository root, every folder with a `pyproject.toml`/`setup.py`/`setup.cfg`, and their `src/`. | Imports are exact. Python has no static resolver, so the file mapping is the best static answer, not a compiler's. Code is never run. |
 | Go | `go/parser` for imports; import paths map to the repository module with the longest matching path. | Checked per package: a link must land in the imported package's folder. Checking the exact file within the package would need a type checker. |
-| Rust | Rust's module rules (see `truth/rs.py`): `mod` declarations from each crate root in `Cargo.toml`, expanded `use` trees, `self`/`super`/`crate`, workspace crates, and qualified paths in code. | Follows the compiler's rules without macros or `cfg`. |
-
+| Rust | Rust's module rules (below): `mod` declarations from each crate root in `Cargo.toml`, expanded `use` trees, `self`/`super`/`crate`, workspace crates, and qualified paths in code. | Follows the compiler's rules without macros or `cfg`. |
 | Java | `javac`, through its compiler API (see `truth/Jvm.java`): every type a file names, in an import or in code, and the file it's declared in. | Exact for types. Constants and methods named only by a static import count as their class. Links from Java to Kotlin files aren't judged: `javac` can't see them. |
 | Kotlin | Files are parsed with the tree-sitter grammar and names resolved by Kotlin's scoping rules (see `truth/kt.mjs`). | Kotlin's compiler can't analyze a project without its dependencies. A name that needs types to resolve, such as an extension after a dot, is accepted but not required. Files the grammar can't parse (5 of okio's 313) aren't scored. |
+
+### The Python rule
+
+- Source roots are the repository root, every folder with a `pyproject.toml`,
+  `setup.py` or `setup.cfg`, and the `src/` of each.
+- `import a.b` means `a/b.py` or `a/b/__init__.py` under the first root that
+  has it. Relative imports start from the importing file's package.
+- `from a import b` means `a/b.py` (or `a/b/__init__.py`) when `b` is a
+  submodule, and `a` itself otherwise. When `a/__init__.py` re-exports `b` from
+  one of its own modules, it also means that module.
+- Importing a module runs its parent packages' `__init__.py`: a link to one is
+  accepted but not required.
+
+### The Rust rule
+
+- Every crate root starts a module tree: `src/lib.rs`, `src/main.rs`, paths set
+  in `Cargo.toml` and, unless `autobins`, `autotests` and so on are false,
+  `src/bin/*`, `tests/*`, `benches/*` and `examples/*`.
+- `mod x;` means `x.rs` or `x/mod.rs` next to `lib.rs`, `main.rs` or `mod.rs`,
+  and in a folder named after any other file. `#[path]` overrides that. Inline
+  `mod x { ... }` blocks nest modules inside a file.
+- `use` trees are expanded. A path means the file of its longest prefix that is
+  a module, and one starting with a workspace crate's name goes to its library.
+- Qualified paths in code (`crate::x::y`, `super::z`) count as uses too.
+
+### What Kotlin accepts but doesn't require
+
+- After a dot, `x.second()` is a member of `x` or an extension in scope.
+- A function or property named on its own may belong to an implicit receiver.
+- When a file declares a function itself, another file's may be an overload.
 
 ## Current
 

@@ -1,4 +1,4 @@
-// Ground truth for Kotlin (see ../README.md): node kt.mjs <repo> <graph.json> prints {rel: {specs, localSpecs, targets, altTargets}}, altTargets being files a name could mean but that need types to tell.
+// Ground truth for Kotlin (see ../README.md): node kt.mjs <repo> <graph.json> prints {rel: {specs, localSpecs, targets, altTargets}}.
 
 import { Language, Parser } from 'web-tree-sitter';
 import fs from 'node:fs';

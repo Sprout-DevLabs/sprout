@@ -1,22 +1,4 @@
-"""Ground truth for Python.
-
-Imports come from Python's own parser (ast), so they're exact. Python has
-no static resolver, so which file an import means follows a written rule
-instead of a compiler:
-
-- Source roots are the repository root, every directory holding a
-  pyproject.toml, setup.py or setup.cfg, and the src/ directory of each.
-- "import a.b" means a/b.py or a/b/__init__.py under the first root that
-  has it. Relative imports start from the importing file's package.
-- "from a import b" means a/b.py (or a/b/__init__.py) when b is a
-  submodule, and a itself otherwise.
-- Importing a module also runs its parent packages' __init__.py, so an edge
-  to one of those is accepted as correct but not required.
-- When a is a package whose __init__.py re-exports b from one of its own
-  modules (from .core import b), "from a import b" also means that module.
-
-    python3 py.py <repo> <graph.json>   (prints {rel: {specs, altSpecs, localSpecs, targets, altTargets}})
-"""
+"""Ground truth for Python (rules in ../README.md): py.py <repo> <graph.json> prints {rel: {specs, altSpecs, localSpecs, targets, altTargets}}."""
 
 import ast
 import functools
@@ -68,8 +50,7 @@ def absolute(dotted):
 
 @functools.lru_cache(maxsize=None)
 def parse(rel):
-    """The syntax tree of a file in the repository, or None for Python 2,
-    broken source or a file that can't be read."""
+    """The syntax tree of a file in the repository, or None if it can't be read or parsed (Python 2)."""
     try:
         # Paths come from the checkout being measured, not from a user.
         with open(os.path.join(repo, rel), "rb") as source:  # skipcq: PTC-W6004
@@ -96,8 +77,7 @@ def import_target(init_file, stmt):
 
 
 def reexported(init_file, name, hops=0):
-    """The module a package's __init__.py imports `name` from, if it's one of
-    the package's own, following re-exports through subpackages."""
+    """The package's own module that its __init__.py imports `name` from, through subpackages too."""
     parsed = parse(init_file)
     pkg_dir = os.path.dirname(init_file)
     for stmt in parsed.body if parsed else []:

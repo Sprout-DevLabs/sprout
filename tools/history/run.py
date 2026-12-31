@@ -1,13 +1,4 @@
-"""Do the files Sprout says "usually changed in the same commits" really do?
-
-    python3 tools/history/run.py
-
-Replays real histories: for the last 40% of each repository's commits, takes
-every file of a commit of 2 to 15 files, asks which files usually change with
-it going only by earlier commits, and checks the answer against the commit.
-The rule is together.go's; keep the two the same. Needs git and Python 3.9+;
-fetches commits and folders, not file contents, into tools/history/.cache.
-"""
+"""Check together.go's rule on real histories: do files said to change together do so in later commits? Keep the two the same."""
 
 import collections
 import os

@@ -1,22 +1,4 @@
-"""Ground truth for Rust, from the language's module rules.
-
-There's no lightweight compiler tool to ask, so this follows the rules the
-compiler uses, without macros or cfg:
-
-- Every crate root (src/lib.rs, src/main.rs, paths set in Cargo.toml, and,
-  unless autobins/autotests/... = false, src/bin/*, tests/*, benches/*,
-  examples/*) starts a module tree. "mod x;"
-  means x.rs or x/mod.rs next to lib.rs, main.rs or mod.rs, and inside a
-  folder named after any other file; #[path] overrides that. Inline
-  "mod x { ... }" blocks nest modules inside a file.
-- "use" trees are expanded ({a, b::c}, self, super, crate, globs). A path
-  means the file of the longest prefix that is a module. Paths starting
-  with a workspace crate's name go to that crate's library.
-- Qualified paths in code (crate::x::y, super::z, other_crate::w) count
-  as uses too.
-
-    python3 rs.py <repo> <graph.json>   (prints {rel: {specs, localSpecs, targets}})
-"""
+"""Ground truth for Rust (rules in ../README.md): rs.py <repo> <graph.json> prints {rel: {specs, localSpecs, targets}}."""
 
 import json
 import os
