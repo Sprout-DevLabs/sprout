@@ -216,8 +216,7 @@ func TestTourPresentationSafety(t *testing.T) {
 	if got := printable("hello\x1b[31m\n\u202eworld"); strings.ContainsAny(got, "\x1b\n\u202e") {
 		t.Fatalf("terminal control characters: %q", got)
 	}
-	// A path that needs quoting gets no suggestion: quoting that is safe in
-	// one shell isn't in another (cmd.exe has no single quotes).
+	// A path that needs quoting gets no suggestion: quoting that is safe in one shell isn't in another.
 	for path, offered := range map[string]bool{"./cmd/app/main.go": true, "./a'$(echo injected)/main.go": false, "./a&calc/main.go": false} {
 		r.NextCommands = [][]string{{"sprout", "context", path}}
 		var out bytes.Buffer
@@ -242,8 +241,7 @@ func TestTourRespectsGitIgnore(t *testing.T) {
 	}
 }
 
-// A monorepo app's tsconfig often extends a base config above the app. That
-// works inside the repository, but a project can't reach files past it.
+// A monorepo app's tsconfig may extend one above the app, but a project can't reach files past its repository.
 func TestGraphConfigInheritance(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "project")
@@ -350,8 +348,7 @@ func TestTourDoesNotRunFSMonitor(t *testing.T) {
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("analysis executed a repository hook: %v", err)
 	}
-	// Positive control: ordinary Git invokes this fixture hook, proving
-	// the assertion above depends on Sprout disabling it.
+	// Positive control: ordinary git runs this fixture hook, so the assertion above depends on Sprout disabling it.
 	git(t, dir, "ls-files")
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "ran" {
 		t.Fatalf("fsmonitor fixture did not run in the control: %q, %v", data, err)
@@ -473,8 +470,7 @@ func TestTourSkipsTutorials(t *testing.T) {
 	}
 }
 
-// pyproject.toml and requirements.txt are one Python project, its package
-// managers listed once.
+// pyproject.toml and requirements.txt are one Python project, its package managers listed once.
 func TestTourOneEcosystemLine(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "pyproject.toml", "[project]\nname = \"x\"\n")

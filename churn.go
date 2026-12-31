@@ -6,13 +6,9 @@ import (
 	"strings"
 )
 
-// churn counts, for every file and directory under root, how many commits
-// touched it. since, if set, is any date git understands ("90 days ago",
-// "2026-01-01").
-//
-// ponytail: reads the whole log in one go; fine for most repos, pass
-// --since on very large histories.
+// churn counts the commits that touched each file and directory; since is any date git understands, or "".
 func (r *gitRepo) churn(since string) (map[string]int, error) {
+	// ponytail: reads the whole log in one go; pass --since on very large histories.
 	args := []string{"log", "--format=%x1e", "--name-only", "--relative", "--no-renames", "-z"}
 	if since != "" {
 		args = append(args, "--since="+since) // one argument, so it can't smuggle options
@@ -50,8 +46,7 @@ func churnBar(n, max int) string {
 	return string([]rune(bars)[i]) + fmt.Sprintf(" %d", n)
 }
 
-// churnMax returns the busiest file and directory counts, so files and
-// directories are each scaled against their own kind.
+// churnMax returns the busiest file and directory counts, so each is scaled against its own kind.
 func churnMax(root *Node) (files, dirs int) {
 	walk(root, func(n *Node) {
 		if n == root {

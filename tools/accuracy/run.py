@@ -68,8 +68,7 @@ def truth(lang, repo_dir, graph_file, paths=None):
 
 def spec_match(lang, sprout, want):
     if lang == "rs":
-        # Inside an inline module Sprout writes super::x as the equivalent
-        # self::x, relative to the file; compare paths without that prefix.
+        # Inside an inline module Sprout writes super::x as self::x, relative to the file: compare without that prefix.
         bare = lambda p: re.sub(r"^((self|super)::)+", "", p.rstrip(":"))
         s, w = bare(sprout), bare(want)
         return w == s or w.startswith(s + "::")

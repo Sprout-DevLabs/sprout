@@ -121,8 +121,7 @@ func TestGoTestRelationships(t *testing.T) {
 	if got := tests("calc/mul.go"); !reflect.DeepEqual(got, []string{"calc/mul_ext_test.go"}) {
 		t.Errorf("Tests(mul.go) = %v (external test package via selector)", got)
 	}
-	// mul.go has a local variable named helper; a test declares helper().
-	// Non-test code can't depend on test files.
+	// mul.go has a local variable named helper; a test declares helper(). Non-test code can't depend on test files.
 	if got := deps(t, g, "calc/mul.go"); len(got) != 0 {
 		t.Errorf("Deps(mul.go) = %v, want none: never into test files", got)
 	}
@@ -208,8 +207,7 @@ func TestGuessPkgNames(t *testing.T) {
 	}
 }
 
-// A package whose name can't be guessed from its path still gets linked:
-// the import falls back to depending on the whole package.
+// A package whose name can't be guessed from its path is still linked, as a whole.
 func TestUnguessablePackageNameFallsBack(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod":         "module example.com/app\n",
@@ -222,8 +220,7 @@ func TestUnguessablePackageNameFallsBack(t *testing.T) {
 	}
 }
 
-// In Go only _test.go files are tests: helpers under test/ are code that
-// tests and e2e suites import, so they're in the graph and can be found.
+// In Go only _test.go files are tests: helpers under test/ are code that tests import, so they're in the graph.
 func TestGoTestHelpersAreCode(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"go.mod":                "module ex\n\ngo 1.22\n",
@@ -253,8 +250,7 @@ func testsOf(g *Graph, id FileID) []FileID {
 	return out
 }
 
-// A test fixture that copies the project's go.mod mustn't take over its
-// imports (cli/cli keeps one under .github/codeql/tests).
+// A test fixture that copies the project's go.mod mustn't take over its imports (as in cli/cli).
 func TestDuplicateGoModulePath(t *testing.T) {
 	fixture := ".github/codeql/tests/case/"
 	g := graphFor(t, map[string]string{
@@ -270,8 +266,7 @@ func TestDuplicateGoModulePath(t *testing.T) {
 	}
 }
 
-// TestBlindSpots: what the graph couldn't read is said wherever it answers
-// what depends on a file, and nothing is said when it read everything.
+// TestBlindSpots: what the graph couldn't read is said wherever it answers what depends on a file, and only then.
 func TestBlindSpots(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "package.json", "{}")

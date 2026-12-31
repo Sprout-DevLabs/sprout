@@ -9,15 +9,9 @@ import (
 	"unicode/utf8"
 )
 
-// Rust imports, resolved by Rust's module rules: each crate's modules live
-// under its own src/; "use" trees are expanded; crate::, self:: and super::
-// are relative to the right module; and other crates of the workspace are
-// found by their Cargo.toml name. Macros and cfg aren't evaluated.
+// Rust imports, resolved by Rust's module rules across the workspace's crates. Macros and cfg aren't evaluated.
 
-// A crate has one or more roots: its library (src/lib.rs or [lib] path) and
-// binaries (src/main.rs and [[bin]] paths). A root's modules live in its
-// folder. Files outside every root's folder (tests/, benches/, examples/,
-// src/bin/) are crate roots of their own.
+// A crate's roots are its library and binaries, with modules in their folders; files outside those (tests/, examples/) are their own roots.
 type rsCrate struct {
 	dir   string
 	roots []rsRoot // the library first
@@ -114,8 +108,7 @@ func readCargo(file string) (m cargoManifest, ok bool) {
 	return m, ok
 }
 
-// crateOf is the crate a file belongs to: the nearest Cargo.toml above it.
-// It's never nil.
+// crateOf is the crate a file belongs to: the nearest Cargo.toml above it. It's never nil.
 func (p *rsProject) crateOf(file string) *rsCrate {
 	for dir := path.Dir(file); ; dir = path.Dir(dir) {
 		if c, ok := p.crates[dir]; ok {
@@ -127,8 +120,7 @@ func (p *rsProject) crateOf(file string) *rsCrate {
 	}
 }
 
-// module is a file's module path (a/b.rs and a/b/mod.rs are a::b) under
-// the root whose folder holds it, and that root.
+// module is a file's module path (a/b.rs and a/b/mod.rs are a::b), and the root whose folder holds it.
 func (c *rsCrate) module(file string) ([]string, rsRoot) {
 	own := rsRoot{path.Dir(file), file} // a crate root of its own
 	var best *rsRoot
@@ -200,8 +192,7 @@ func (r resolver) resolveRust(from, spec string) []string {
 	return []string{target}
 }
 
-// rsModDecl resolves `mod x;`: x.rs or x/mod.rs next to a crate root or a
-// mod.rs, and in a folder named after any other file.
+// rsModDecl resolves `mod x;`: next to a crate root or a mod.rs, and in a folder named after any other file.
 func (r resolver) rsModDecl(from, name string) []string {
 	modDir := path.Dir(from)
 	if here, _ := r.rs.crateOf(from).module(from); len(here) > 0 && path.Base(from) != "mod.rs" {
@@ -221,8 +212,7 @@ var (
 	rsSep     = regexp.MustCompile(` ?(::|[{},]) ?`)
 )
 
-// rsImports lists a file's module declarations (bare names) and the paths
-// its use declarations import, expanded: use a::{b, c::d} is a::b and a::c::d.
+// rsImports lists a file's module declarations and use paths, expanded: a::{b, c::d} is a::b and a::c::d.
 func rsImports(code []byte, inline [][2]int) []string {
 	var specs []string
 	for _, m := range rsModDecl.FindAllSubmatch(code, -1) {
@@ -242,10 +232,7 @@ func rsImports(code []byte, inline [][2]int) []string {
 
 var rsPath = regexp.MustCompile(`\b[A-Za-z_]\w*(?:::[A-Za-z_]\w*)+`)
 
-// rsCodePaths lists the qualified paths a file uses in its code, such as
-// crate::flags::parse::lookup(..) or grep::printer::Stats, which depend on
-// a module without a use declaration. Each is listed once; ones that start
-// with something other than a module of the project resolve to nothing.
+// rsCodePaths lists the qualified paths a file's code uses, such as grep::printer::Stats, which need no use declaration.
 func rsCodePaths(code []byte, inline [][2]int) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -263,9 +250,7 @@ func rsCodePaths(code []byte, inline [][2]int) []string {
 	return out
 }
 
-// rsSpecs is everything a Rust file names that could be a module of the
-// project: mod declarations, use paths and qualified paths in code. Comments
-// are stripped and inline modules found once, for both scans.
+// rsSpecs is everything a Rust file names that could be a module of the project. Both scans share one stripped copy.
 func rsSpecs(src []byte) []string {
 	code := stripRustComments(src)
 	inline := inlineModules(code)
@@ -304,9 +289,7 @@ func inlineModules(code []byte) [][2]int {
 	return out
 }
 
-// outOfInline rewrites a path written inside depth inline modules so it's
-// relative to the file's own module: the first depth super:: steps stay in
-// the file, and self:: inside an inline module is this file too.
+// outOfInline rewrites a path written inside depth inline modules so it's relative to the file's own module.
 func outOfInline(p string, depth int) string {
 	if depth == 0 {
 		return p
@@ -371,9 +354,7 @@ func isIdent(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
-// stripRustComments blanks // and nested /* */ comments and the contents of
-// string and char literals, keeping newlines. A ' starts a char literal only
-// when one closes it right after; otherwise it's a lifetime.
+// stripRustComments blanks comments and literal contents, keeping newlines. A ' with no close right after it is a lifetime.
 func stripRustComments(src []byte) []byte {
 	out := make([]byte, len(src))
 	copy(out, src)

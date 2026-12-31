@@ -6,20 +6,14 @@ import (
 	"strings"
 )
 
-// Python imports, read across lines, and resolved from the source roots
-// Python would use: the folders above the importing file that aren't
-// packages (a script's own folder is on sys.path, and pytest adds a test's),
-// each with its src/, then every folder holding a pyproject.toml, setup.py
-// or setup.cfg.
+// Python imports, resolved from the source roots Python would use: folders above the file that aren't packages, then manifest folders.
 
 var (
 	pyFrom   = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#;]*)`)
 	pyImport = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([^\n#;]+)`)
 )
 
-// pyImports lists a file's imports. "from pkg import a, b" yields pkg and
-// also pkg.a and pkg.b, since a and b may be submodules; names that aren't
-// resolve to nothing.
+// pyImports lists a file's imports. "from pkg import a" yields pkg and pkg.a, since a may be a submodule.
 func pyImports(src []byte) []string {
 	var specs []string
 	for _, m := range pyFrom.FindAllSubmatch(src, -1) {
@@ -43,8 +37,7 @@ func pyImports(src []byte) []string {
 	return specs
 }
 
-// pyNames splits "a, b as c" or "(\n  a,\n  b,\n)" into what's imported,
-// a, b, and the names that binds, a, c.
+// pyNames splits "a, b as c" into what's imported (a, b) and the names that binds (a, c).
 func pyNames(list string) (names, bound []string) {
 	list = strings.NewReplacer("(", " ", ")", " ", "\\", " ").Replace(list)
 	for _, part := range strings.Split(list, ",") {
@@ -69,8 +62,7 @@ func (r resolver) resolvePython(from, spec string) []string {
 		bases, mod = []string{base}, mod[up:]
 	} else {
 		for d := dir; ; d = path.Dir(d) {
-			// A package's own folder isn't on sys.path: inside src/click,
-			// "import types" is the standard library, not click/types.py.
+			// A package's own folder isn't on sys.path: inside src/click, "import types" is the standard library.
 			if !r.exists[path.Join(d, "__init__.py")] {
 				bases = append(bases, d, path.Join(d, "src"))
 			}
@@ -92,10 +84,7 @@ func (r resolver) resolvePython(from, spec string) []string {
 	return r.pyReexported(from, spec)
 }
 
-// pyReexported resolves pkg.Name, for "from pkg import Name", when Name
-// isn't a submodule: to the module pkg/__init__.py imports Name from, if it
-// re-exports it from one of its own. "import pkg" still links __init__.py,
-// which runs on import.
+// pyReexported resolves pkg.Name to the module pkg/__init__.py re-exports it from, when Name isn't a submodule.
 func (r resolver) pyReexported(from, spec string) []string {
 	i := strings.LastIndex(spec, ".")
 	if i < 0 || strings.Trim(spec[:i], ".") == "" {
@@ -115,10 +104,7 @@ func (r resolver) pyReexported(from, spec string) []string {
 	return nil
 }
 
-// pyReexports reads what each __init__.py re-exports from inside its own
-// package: from .user import User, or from app.models.user import User in
-// app/models. Imports from elsewhere (from os import path) aren't
-// re-exports of the package's code, and star imports name nothing.
+// pyReexports reads what each __init__.py re-exports from its own package. Outside and star imports don't count.
 func pyReexports(nodes []*Node, t *Tree, r resolver) map[string]map[string][2]string {
 	exports := map[string]map[string][2]string{}
 	for _, n := range nodes {

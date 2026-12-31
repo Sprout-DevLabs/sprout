@@ -14,13 +14,10 @@ import (
 	"strings"
 )
 
-// estimateTokens uses the common ~4 bytes/token rule of thumb. It's only
-// used to pick a level of detail, so being roughly right is enough.
+// estimateTokens uses the common ~4 bytes/token rule of thumb: it only picks a level of detail.
 func estimateTokens(s string) int { return (len(s) + 3) / 4 }
 
-// AIMap renders a compact, structure-first description of a project for
-// an LLM prompt or agent context: what it is, where things live, which files
-// matter, and what's changing — fitted to about budget tokens.
+// AIMap describes a project for an LLM, structure first, in about budget tokens.
 func AIMap(t *Tree, root string, budget int) string {
 	// Parse sources while git works out status and history.
 	graph := make(chan *Graph, 1)
@@ -60,8 +57,7 @@ func AIMap(t *Tree, root string, budget int) string {
 		fmt.Fprintf(&b, "config: %s\n", strings.Join(config, ", "))
 	}
 
-	// The structure gets three fifths of what's left and the key files the
-	// rest, plus whatever the structure didn't need.
+	// The structure gets three fifths of what's left; the key files get the rest, plus what the structure didn't need.
 	g := <-graph
 	ranked := g.Ranked()
 	b.WriteString("\n## structure\n")
@@ -76,11 +72,7 @@ func AIMap(t *Tree, root string, budget int) string {
 	return b.String()
 }
 
-// fitStructure spends the budget breadth-first: every top-level directory
-// starts collapsed to a one-line summary, then directories are expanded in
-// BFS order while the result still fits. Shallow structure always beats
-// deep detail in one corner, and a directory too big to open doesn't stop
-// cheaper siblings from opening.
+// fitStructure opens directories breadth-first while the result fits, skipping ones too big so their siblings can still open.
 func fitStructure(root *Node, budget int) string {
 	budgetBytes := budget * 4
 	if full := renderStructure(root, nil, 1<<30, 1<<30); len(full) <= budgetBytes {
@@ -103,8 +95,7 @@ func fitStructure(root *Node, budget int) string {
 		n     *Node
 		depth int
 	}
-	// Examples, fixtures and vendored code only get what's left once the
-	// project's own code has been laid out.
+	// Examples, fixtures and vendored code only get what's left after the project's own code.
 	var queue, later []item
 	enqueue := func(n *Node, depth int) {
 		if lowValueDirs[n.Name] {
@@ -148,9 +139,7 @@ func fitStructure(root *Node, budget int) string {
 	return out
 }
 
-// renderStructure writes one line per directory with its files inline,
-// which costs far fewer tokens than one line per file. Directories not in
-// open are collapsed to a summary; a nil open expands everything.
+// renderStructure writes one line per directory, files inline (cheaper than a line each); those not in open are summarized, nil opens all.
 func renderStructure(root *Node, open map[*Node]bool, maxFiles, maxRootFiles int) string {
 	var b strings.Builder
 	files, dirs := split(root)
@@ -188,8 +177,7 @@ func renderStructure(root *Node, open map[*Node]bool, maxFiles, maxRootFiles int
 	return b.String()
 }
 
-// split separates files from directories, listing dotfiles last since
-// they're usually tooling config rather than what a reader is looking for.
+// split separates files from directories, dotfiles last since they're usually tooling config.
 func split(n *Node) (files, dirs []*Node) {
 	var dotfiles []*Node
 	for _, c := range n.Children {
@@ -209,8 +197,7 @@ func fileList(files []*Node, max int) string {
 	if max == 0 {
 		return "(" + plural(len(files), "file") + ")"
 	}
-	// Names of images, fonts and recordings tell a reader little and cost as
-	// much as code's: more than a few are only counted.
+	// Names of images, fonts and recordings tell a reader little: more than a few are only counted.
 	media, kinds := map[string]int{}, []string{}
 	var named []*Node
 	for _, f := range files {
@@ -249,8 +236,7 @@ var mediaExts = map[string]bool{
 	".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".glb": true, ".pdf": true,
 }
 
-// summaries describes every directory for its collapsed form, e.g.
-// "42 files, mostly .tsx", in one pass over the tree.
+// summaries describes every directory for its collapsed form, e.g. "42 files, mostly .tsx".
 func summaries(root *Node) map[*Node]string {
 	out := map[*Node]string{}
 	var count func(n *Node) map[string]int
@@ -319,8 +305,7 @@ func topLanguages(langs map[string]int, limit int) string {
 
 var readmeNames = []string{"readme.md", "readme", "readme.rst", "readme.txt"}
 
-// readmeFile names the README at root in any case (Readme.md, README.rst...),
-// or returns "" if there is none.
+// readmeFile names the README at root in any case (Readme.md, README.rst...), or "".
 func readmeFile(root string) string {
 	entries, _ := os.ReadDir(root)
 	best, rank := "", len(readmeNames)
@@ -332,8 +317,7 @@ func readmeFile(root string) string {
 	return best
 }
 
-// readmeSummary returns the first prose line of the README: usually the
-// one-sentence pitch, which tells a model more than any file name.
+// readmeSummary returns the first prose line of the README, usually the one-sentence pitch.
 func readmeSummary(root string) string {
 	name := readmeFile(root)
 	if name == "" {
@@ -353,8 +337,7 @@ var (
 	mdEmphasis = strings.NewReplacer("**", "", "__", "", "`", "")
 )
 
-// readmeProse is shared by the map and tour: the first prose line in the
-// opening 40 lines, as plain text. Headings, badges and HTML are skipped.
+// readmeProse is the first prose in a README's opening 40 lines, as plain text, past headings, badges and HTML.
 func readmeProse(r io.Reader) string {
 	lines := readmeLines(r)
 	item := "" // a list item, used only when there's no paragraph
@@ -371,8 +354,7 @@ func readmeProse(r io.Reader) string {
 			}
 			continue
 		}
-		// A paragraph wrapped over several lines is one sentence or more,
-		// so read on to its end.
+		// A paragraph wrapped over several lines is one sentence or more, so read on to its end.
 		para := line
 		for j := i + 1; j < len(lines) && !notProse(lines[j]) && !listItem(lines[j]) && !setextUnderline(lines[j]); j++ {
 			para += " " + lines[j]
@@ -390,9 +372,7 @@ var (
 	labelLink   = regexp.MustCompile(`^[\w ]{1,30}:\s*(https?://|www\.)\S*$`)
 )
 
-// htmlTagline is the words of an HTML line that holds only words, like the
-// centred <em>tagline</em> many READMEs put under their logo. Markup,
-// images, links and one- or two-word titles give "".
+// htmlTagline is the text of an HTML line holding only words, like a centred <em>tagline</em>, or "" for markup, links and short titles.
 func htmlTagline(line string) string {
 	if !strings.HasPrefix(line, "<") {
 		return ""
@@ -409,16 +389,14 @@ func htmlTagline(line string) string {
 	return text
 }
 
-// readmeLines is the opening 40 lines of a README, trimmed, with fenced code
-// blocks and HTML comments (inline or over several lines) blanked out.
+// readmeLines is a README's opening 40 lines, trimmed, with code blocks and HTML comments blanked.
 func readmeLines(r io.Reader) []string {
 	sc := bufio.NewScanner(r)
 	var lines []string
 	inFence, inComment, inAlert := false, false, false
 	for i := 0; i < 40 && sc.Scan(); i++ {
 		line := strings.TrimSpace(sc.Text())
-		// A GitHub alert, "> [!NOTE]" and the quoted lines after it, is an
-		// aside, not the description. Other quotes can be a tagline.
+		// A GitHub alert ("> [!NOTE]" and its quoted lines) is an aside, but other quotes can be a tagline.
 		if inAlert = strings.HasPrefix(line, ">") && (inAlert || strings.HasPrefix(strings.TrimLeft(line, "> "), "[!")); inAlert {
 			line = ""
 		}
@@ -448,8 +426,7 @@ var listMarker = regexp.MustCompile(`^(?:[-*+]|\d+[.)])\s`)
 
 func listItem(line string) bool { return listMarker.MatchString(line) }
 
-// firstSentences shortens text to at most max runes, ending at a full stop
-// when one falls in the second half, and with "…" when it can't.
+// firstSentences shortens text to max runes, at a full stop if one falls in the second half, else with "…".
 func firstSentences(text string, max int) string {
 	r := []rune(text)
 	if len(r) <= max {
@@ -502,8 +479,7 @@ var configNames = map[string]bool{
 	"pnpm-workspace.yaml": true, "go.work": true,
 }
 
-// keyFiles finds likely entry points and the config "control plane"
-// (build, deploy, CI) wherever they live in the tree.
+// keyFiles finds likely entry points and the build, deploy and CI config, wherever they are.
 func keyFiles(root *Node) (entries, config []string) {
 	walk(root, func(n *Node) {
 		if n.IsDir || n == root {
@@ -523,8 +499,7 @@ func keyFiles(root *Node) (entries, config []string) {
 	return capList(entries, 10), capList(config, 15)
 }
 
-// lowValueDirs hold code that isn't the project itself: tests, samples and
-// tutorials, build scripts, fixtures, vendored dependencies.
+// lowValueDirs hold code that isn't the project itself: tests, samples, build scripts, fixtures, vendored dependencies.
 var lowValueDirs = map[string]bool{
 	"test": true, "tests": true, "testdata": true, "__tests__": true, "examples": true,
 	"example": true, "_examples": true, "tutorial": true, "tutorials": true, "samples": true,
@@ -548,8 +523,7 @@ func capList(list []string, n int) []string {
 	return list
 }
 
-// writeGitContext adds what a fresh reader can't see from the tree: the
-// branch, uncommitted work, and where development has been concentrated.
+// writeGitContext adds what the tree can't show: the branch, uncommitted work, and where development is concentrated.
 func writeGitContext(b *strings.Builder, repo *gitRepo) {
 	if br := repo.branch(); br != "" {
 		fmt.Fprintf(b, "git: on %s", br)

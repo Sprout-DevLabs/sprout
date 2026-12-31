@@ -8,8 +8,7 @@ import (
 	"strings"
 )
 
-// useColor follows the NO_COLOR convention (https://no-color.org) and only
-// colors real terminals, so pipes and files get plain text.
+// useColor follows NO_COLOR (https://no-color.org) and only colors real terminals.
 func useColor(w io.Writer) bool {
 	return os.Getenv("NO_COLOR") == "" && isTerminal(w)
 }
@@ -47,9 +46,7 @@ var statusColor = map[string]string{
 	"M": yellow, "A": green, "?": green, "D": red, "R": cyan, "U": red + ";" + bold,
 }
 
-// hyperlink wraps text in an OSC 8 link to a local file, which terminals
-// like iTerm2, WezTerm, Kitty, GNOME Terminal and Windows Terminal make
-// clickable. Terminals without support show the text unchanged.
+// hyperlink wraps text in an OSC 8 link to a local file; terminals without support show plain text.
 func hyperlink(text, path, host string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {

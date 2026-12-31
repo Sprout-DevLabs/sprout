@@ -46,8 +46,7 @@ func TestGitStatusFromSubdir(t *testing.T) {
 	}
 }
 
-// --git has nothing to mark outside a repository, so it shows the tree and
-// says why; --diff can't do without one.
+// Outside a repository --git still shows the tree and says why nothing is marked; --diff can't do without one.
 func TestGitOutsideRepo(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "a.txt", "x")

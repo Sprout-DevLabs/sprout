@@ -8,9 +8,7 @@ import (
 	"time"
 )
 
-// sortTree orders every directory's children. by is "name" (the walk's
-// default order), "size" (largest first) or "time" (newest first); reverse
-// flips it, and dirsFirst lists directories before files.
+// sortTree orders every directory's children by "name", "size" (largest first) or "time" (newest first).
 func sortTree(n *Node, by string, reverse, dirsFirst bool) {
 	less := func(a, b *Node) bool { return a.Name < b.Name }
 	switch by {
@@ -59,8 +57,7 @@ func humanSize(n int64, si bool) string {
 	return strings.TrimSuffix(s, ".0") + string("KMGTPE"[exp])
 }
 
-// parseAge reads --changed-within values: Go durations (90m, 36h) plus
-// d for days and w for weeks (7d, 2w).
+// parseAge reads --changed-within values: Go durations (90m, 36h), days (7d) and weeks (2w).
 func parseAge(s string) (time.Duration, error) {
 	for suffix, unit := range map[string]time.Duration{"d": 24 * time.Hour, "w": 7 * 24 * time.Hour} {
 		if n, ok := strings.CutSuffix(s, suffix); ok {
@@ -78,8 +75,7 @@ func parseAge(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// capFiles keeps the first max files in each directory (in the current
-// sort order) and records how many were left out. Directories always stay.
+// capFiles keeps the first max files in each directory and records how many were left out. Directories always stay.
 func capFiles(root *Node, max int) {
 	walk(root, func(d *Node) {
 		kept, files := d.Children[:0], 0

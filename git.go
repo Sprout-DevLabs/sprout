@@ -26,9 +26,7 @@ func openRepo(dir string) (*gitRepo, error) {
 	return r, r.disableFilters()
 }
 
-// disableFilters turns off the filter drivers the repository's own config
-// defines, which git status runs on files that look changed: the repository
-// may be untrusted. The user's, like git-lfs in ~/.gitconfig, still run.
+// disableFilters turns off filter drivers the repository's own config defines: it may be untrusted. The user's (git-lfs) still run.
 func (r *gitRepo) disableFilters() error {
 	out, err := r.run("config", "--show-scope", "--name-only", "-z", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
 	if err != nil {
@@ -50,9 +48,7 @@ func (r *gitRepo) disableFilters() error {
 	return nil
 }
 
-// defaultBranch is what a branch is usually compared with: the remote's
-// default (origin/main, origin/master…), else a local main or master, or ""
-// when there's neither.
+// defaultBranch is the remote's default branch, else a local main or master, else "".
 func (r *gitRepo) defaultBranch() string {
 	if out, err := r.run("rev-parse", "--abbrev-ref", "origin/HEAD"); err == nil {
 		if b := strings.TrimSpace(out); b != "" && b != "origin/HEAD" {
@@ -68,8 +64,7 @@ func (r *gitRepo) defaultBranch() string {
 }
 
 func (r *gitRepo) run(args ...string) (string, error) {
-	// Never run a program a repository's config names, as its fsmonitor hook
-	// or to check signatures in git log: the repository may be untrusted.
+	// Security: never run a program that a repository's config names (fsmonitor, signature checks).
 	opts := append([]string{"-c", "core.fsmonitor=false", "-c", "log.showSignature=false"}, r.noExec...)
 	out, err := exec.Command("git", append(append(opts, "-C", r.dir), args...)...).Output()
 	if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
@@ -91,9 +86,7 @@ func (r *gitRepo) branch() string {
 	return strings.TrimSpace(b)
 }
 
-// status returns a one-letter code per changed path under root:
-// M modified, A added, D deleted, R renamed, ? untracked, U conflicted.
-// It doesn't look inside submodules: they have configs of their own.
+// status returns a letter per changed path: M, A, D, R, ? untracked, U conflicted. Submodules are skipped: they have their own configs.
 func (r *gitRepo) status() (map[string]string, error) {
 	out, err := r.run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--", ".")
 	if err != nil {
@@ -126,9 +119,7 @@ func (r *gitRepo) status() (map[string]string, error) {
 	return changes, nil
 }
 
-// applyChanges marks each changed path on the tree, inserts paths that no
-// longer exist on disk (deleted files) so they show in place, and counts
-// changes on every ancestor directory.
+// applyChanges marks changed paths on the tree, adds deleted files back in place, and counts changes on every ancestor.
 func applyChanges(t *Tree, changes map[string]string) {
 	counts := map[string]int{}
 	for p, code := range changes {
@@ -146,9 +137,7 @@ func applyChanges(t *Tree, changes map[string]string) {
 	})
 }
 
-// insertPath finds the node for rel, creating it (and any missing parent
-// directories) if it isn't on disk. It returns nil when rel falls inside a
-// directory the walk didn't expand (depth limit) or one it filtered out.
+// insertPath finds or creates the node for rel, or returns nil inside a directory the walk cut off or filtered out.
 func insertPath(t *Tree, rel string) *Node {
 	cur := t.Root
 	parts := strings.Split(rel, "/")
@@ -177,9 +166,7 @@ func walk(n *Node, fn func(*Node)) {
 	}
 }
 
-// diff returns per-file change codes and line counts for a revision range,
-// with paths relative to root. rev is passed to git as a single revision
-// argument, e.g. "main...HEAD", "HEAD~3", or "v1.0..v1.1".
+// diff returns change codes and line counts per file for a revision range, passed to git as one argument, e.g. "main...HEAD".
 func (r *gitRepo) diff(rev string) (map[string]*Node, error) {
 	// A leading "-" would let a crafted rev inject git options (e.g. --output).
 	if rev == "" || strings.HasPrefix(rev, "-") {
@@ -235,8 +222,7 @@ func (r *gitRepo) staged() (map[string]string, error) {
 	return nameStatus(out), nil
 }
 
-// changedIn returns the status code of each path changed in a revision or
-// range, e.g. main...HEAD, or HEAD^! for one commit.
+// changedIn returns the status of each path changed in a revision or range: main...HEAD, or HEAD^! for one commit.
 func (r *gitRepo) changedIn(rev string) (map[string]string, error) {
 	files, err := r.diff(rev)
 	if err != nil {
@@ -249,13 +235,10 @@ func (r *gitRepo) changedIn(rev string) (map[string]string, error) {
 	return codes, nil
 }
 
-// maxGone is how many deleted files' old contents gone reads.
-// ponytail: one git process each; git cat-file --batch if that's ever slow.
+// ponytail: at most this many deleted files are read, one git process each; use cat-file --batch if that's ever slow.
 const maxGone = 500
 
-// gone are the paths a diff removes, a rename's old path included, with
-// what the Go, Java and Kotlin files among them held. The rest need only their path: what
-// imported them still names it.
+// gone are the paths a diff removes, renames included, with the old contents of Go, Java and Kotlin files, which link by declaration.
 func (r *gitRepo) gone(diffArgs ...string) (map[string][]byte, error) {
 	args := append([]string{"diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=D", "--relative"}, diffArgs...)
 	out, err := r.run(append(args, "--")...)
@@ -292,9 +275,7 @@ func nameStatus(out string) map[string]string {
 	return codes
 }
 
-// diffTree builds a tree of only the changed paths, so a PR's structural
-// footprint reads at a glance. Directories sum their children's line counts;
-// below maxDepth (if >= 0) subtrees collapse into those totals.
+// diffTree builds a tree of only the changed paths; directories sum their line counts, and collapse below maxDepth (if >= 0).
 func diffTree(name string, files map[string]*Node, maxDepth int) *Tree {
 	t := &Tree{Root: &Node{Name: name, IsDir: true}, hides: func(string, string, bool) bool { return false }}
 	for p, f := range files {

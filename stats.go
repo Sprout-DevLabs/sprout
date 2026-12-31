@@ -16,8 +16,7 @@ type Stats struct {
 	Languages   map[string]int
 }
 
-// languageNames maps file extensions to a human-readable language label.
-// Extensions not listed here fall back to their uppercased form (e.g. .jsonl -> JSONL).
+// languageNames maps file extensions to language labels. Others fall back to uppercase (.jsonl -> JSONL).
 var languageNames = map[string]string{
 	".go":     "Go",
 	".py":     "Python",

@@ -8,16 +8,7 @@ import (
 	"strings"
 )
 
-// The dependency graph is the shared, language-agnostic model that --entry
-// and --ai rank from, and that dependency, impact and context queries will
-// traverse. It knows nothing about languages: the analyzers in codegraph.go
-// produce its files and edges.
-//
-// Files are identified by a small integer FileID (their index in Files).
-// Edges are stored in both directions as compressed sparse rows: the files
-// a file depends on are one contiguous slice, and so are the files that
-// depend on it. Both are built once, so a query is a slice lookup rather
-// than a scan.
+// The dependency graph, language-agnostic: files are indexes, and edges are stored both ways as sparse rows, so a query is a slice lookup.
 
 // FileID identifies a file in a Graph: its index in Graph.Files.
 type FileID int32
@@ -55,8 +46,7 @@ type blindSpots struct {
 	beyond int      // past maxGraphFiles
 }
 
-// BlindSpots says what the graph couldn't see, for whoever is told that
-// nothing depends on a file. It's empty when the graph saw everything.
+// BlindSpots says what the graph couldn't see, for whoever is told nothing depends on a file; empty if it saw everything.
 func (g *Graph) BlindSpots() []string {
 	var out []string
 	list := func(files []string, why string) {
@@ -72,17 +62,14 @@ func (g *Graph) BlindSpots() []string {
 	return out
 }
 
-// printBlindSpots writes spots, if any, under a list of what depends on
-// something.
+// printBlindSpots writes spots, if any, under a list of what depends on something.
 func printBlindSpots(w io.Writer, spots []string) {
 	if len(spots) > 0 {
 		fmt.Fprintf(w, "\nMay be incomplete, couldn't fully read: %s\n", strings.Join(spots, "; "))
 	}
 }
 
-// Why says what makes from depend on to: the import, or the names it uses.
-// It re-reads the two files, so it's for answering queries about a few
-// edges, not for ranking the whole graph.
+// Why says what makes from depend on to. It re-reads both files, so it's for a few edges, not the whole graph.
 func (g *Graph) Why(from, to FileID) string {
 	if g.why == nil {
 		return ""
@@ -91,8 +78,7 @@ func (g *Graph) Why(from, to FileID) string {
 	return reason
 }
 
-// UsedNames are the names from declares that from uses, where the analyzer
-// knows them exactly (Go, TypeScript and JavaScript); nil otherwise.
+// UsedNames are the names from declares that from uses, where known exactly (Go, TypeScript and JavaScript), else nil.
 func (g *Graph) UsedNames(from, to FileID) []string {
 	if g.why == nil {
 		return nil
@@ -101,9 +87,7 @@ func (g *Graph) UsedNames(from, to FileID) []string {
 	return names
 }
 
-// fixtureUsers are the tests a conftest.py serves: pytest gives its
-// fixtures to every test in its folder and below, which use them without
-// importing it, so the graph has no edge for them. nil for other files.
+// fixtureUsers are the tests a conftest.py serves: pytest gives them its fixtures without an import, so there's no edge.
 func (g *Graph) fixtureUsers(id FileID) []FileID {
 	rel := g.Files[id].Rel
 	if path.Base(rel) != "conftest.py" {
@@ -172,8 +156,7 @@ func (b *graphBuilder) add(f GraphFile) FileID {
 	return id
 }
 
-// link records that from depends on to. Self-edges and duplicates are
-// dropped when the graph is built.
+// link records that from depends on to. Self-edges and duplicates are dropped when the graph is built.
 func (b *graphBuilder) link(from, to FileID) {
 	if from != to {
 		b.edges = append(b.edges, graphEdge{from, to})
@@ -216,8 +199,7 @@ func (b *graphBuilder) build() *Graph {
 		g.fwdOff[i+1] += g.fwdOff[i]
 		g.revOff[i+1] += g.revOff[i]
 	}
-	// Edges are sorted by (from, to), so forward rows fill in order and
-	// every reverse row comes out sorted by from.
+	// Edges are sorted by (from, to), so every reverse row comes out sorted by from.
 	next := make([]int32, n)
 	copy(next, g.revOff[:n])
 	for i, x := range uniq {

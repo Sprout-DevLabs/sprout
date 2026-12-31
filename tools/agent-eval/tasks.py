@@ -31,8 +31,7 @@ import run as accuracy  # noqa: E402  (tools/accuracy/run.py)
 
 # repository, language, how many tasks of each kind
 PLAN = [("fastapi-template", "py", 3), ("ky", "js", 2), ("ripgrep", "rs", 3)]
-# Module roots and index files are left out: "what depends on lib.rs" mixes
-# up the crate with the file.
+# Module roots and index files are left out: "what depends on lib.rs" mixes up the crate with the file.
 ROOTS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "index.ts", "index.js"}
 
 

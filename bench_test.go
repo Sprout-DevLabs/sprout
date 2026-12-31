@@ -7,10 +7,7 @@ import (
 	"testing"
 )
 
-// Benchmarks against a real repository, e.g.:
-//
-//	git clone --depth 1 https://github.com/kubernetes/kubernetes /tmp/k8s
-//	SPROUT_BENCH_DIR=/tmp/k8s go test -run '^$' -bench .
+// Benchmarks on a real repository: SPROUT_BENCH_DIR=/tmp/k8s go test -run '^$' -bench .
 func benchRun(b *testing.B, args ...string) {
 	dir := os.Getenv("SPROUT_BENCH_DIR")
 	if dir == "" {
@@ -31,10 +28,7 @@ func BenchmarkSize(b *testing.B)       { benchRun(b, "--size", "-L", "1") }
 func BenchmarkEntry(b *testing.B)      { benchRun(b, "--entry") }
 func BenchmarkAI(b *testing.B)         { benchRun(b, "--ai") }
 
-// BenchmarkTreeMemory reports what a built tree costs to keep in memory,
-// per node, and how many garbage collections building it triggered:
-//
-//	SPROUT_BENCH_DIR=/path/to/llvm-project go test -run '^$' -bench TreeMemory -benchtime 3x
+// BenchmarkTreeMemory reports a built tree's memory per node, and the garbage collections it triggered (use -benchtime 3x).
 func BenchmarkTreeMemory(b *testing.B) {
 	dir := os.Getenv("SPROUT_BENCH_DIR")
 	if dir == "" {
@@ -71,8 +65,7 @@ func BenchmarkTreeMemory(b *testing.B) {
 	}
 }
 
-// BenchmarkGraph times building the dependency graph alone (the tree is
-// built once, outside the timer), without and with test files.
+// BenchmarkGraph times building the dependency graph alone, without and with test files.
 func BenchmarkGraph(b *testing.B) {
 	dir := os.Getenv("SPROUT_BENCH_DIR")
 	if dir == "" {

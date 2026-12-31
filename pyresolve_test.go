@@ -46,9 +46,7 @@ from types import SimpleNamespace
 	wantDeps(t, g, "backend/app/uses_shared.py", "libs/shared/src/shared/__init__.py")
 }
 
-// TestPythonReexports: from pkg import Name links the module that defines
-// Name when pkg/__init__.py re-exports it from its own modules, through a
-// subpackage too, and keeps the link to __init__.py.
+// TestPythonReexports: from pkg import Name links the module defining Name when __init__.py re-exports it, and keeps the link to it.
 func TestPythonReexports(t *testing.T) {
 	g := graphFor(t, map[string]string{
 		"pyproject.toml":         "[project]\nname = \"app\"\n",

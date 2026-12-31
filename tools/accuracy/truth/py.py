@@ -146,8 +146,7 @@ for f in graph:
                 if base:
                     alt_targets.add(base + "/__init__.py")  # the importing package runs first
             else:
-                # The first root that has the module, or one of the names as a
-                # submodule (namespace packages have no __init__.py).
+                # The first root that has the module, or one of the names as a submodule (namespace packages have no __init__.py).
                 base = next((r for r in roots if module_file(r, mod) or any(module_file(r, full(x)) for x in names)), None)
                 if base is None:
                     continue  # not in the repository

@@ -9,8 +9,7 @@ import (
 	"strings"
 )
 
-// defaultIgnores are common development artifacts hidden outside git repos,
-// where there's no .gitignore to tell us what matters.
+// defaultIgnores are common build artifacts, hidden outside git repos, where there's no .gitignore to go by.
 var defaultIgnores = []string{
 	"node_modules",
 	"dist",
@@ -46,8 +45,7 @@ func (p *patternList) Set(v string) error {
 	return nil
 }
 
-// rule is one gitignore-style pattern. Patterns without a slash match a
-// name at any depth; patterns with one match the path from the root.
+// rule is one gitignore-style pattern: without a slash it matches a name at any depth, with one the path from the root.
 type rule struct {
 	re       *regexp.Regexp
 	neg      bool
@@ -55,8 +53,7 @@ type rule struct {
 	anchored bool
 }
 
-// matcher applies rules in order; the last one that matches wins, so a
-// later "!keep.log" re-includes what an earlier "*.log" excluded.
+// matcher applies rules in order and the last match wins, so "!keep.log" can re-include what "*.log" excluded.
 type matcher []rule
 
 func compile(patterns []string) matcher {
@@ -85,8 +82,7 @@ func compile(patterns []string) matcher {
 	return m
 }
 
-// match reports whether the entry at rel (slash-separated, relative to
-// the root) is selected by the rules.
+// match reports whether the rules select the entry at rel (slash-separated, from the root).
 func (m matcher) match(rel, name string, isDir bool) bool {
 	matched := false
 	for _, r := range m {
@@ -104,8 +100,7 @@ func (m matcher) match(rel, name string, isDir bool) bool {
 	return matched
 }
 
-// globRegexp translates gitignore glob syntax: * and ? stay within one
-// path segment, ** crosses segments, [...] is a character class.
+// globRegexp translates gitignore globs: * and ? stay within a path segment, ** crosses segments, [...] is a class.
 func globRegexp(g string) string {
 	var b strings.Builder
 	for i := 0; i < len(g); i++ {
@@ -151,12 +146,7 @@ func readIgnoreFile(root string) []string {
 	return strings.Split(string(data), "\n")
 }
 
-// gitVisible asks git which paths under root belong to the project: tracked
-// files plus untracked files that aren't gitignored, and every parent
-// directory of those. ok is false outside a work tree or without git.
-//
-// ponytail: an untracked nested repo is listed as "dir/" and shows up empty;
-// walk into it separately if that ever matters.
+// gitVisible asks git for the tracked and unignored paths under root, and their parents; ok is false without git or a work tree.
 func gitVisible(root string) (map[string]bool, bool) {
 	// Ignore discovery must not execute a repository-configured fsmonitor hook.
 	out, err := exec.Command("git", "-c", "core.fsmonitor=false", "-C", root, "ls-files",
@@ -166,6 +156,7 @@ func gitVisible(root string) (map[string]bool, bool) {
 	}
 	set := map[string]bool{}
 	for _, p := range strings.Split(string(out), "\x00") {
+		// ponytail: an untracked nested repo ("dir/") shows up empty; walk it separately if that ever matters.
 		for p = strings.TrimSuffix(p, "/"); p != "" && p != "." && !set[p]; p = path.Dir(p) {
 			set[p] = true
 		}

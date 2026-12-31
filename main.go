@@ -12,8 +12,7 @@ import (
 	"time"
 )
 
-// usage is printed by --help. Lines that don't start with a space are
-// headings, bold on a terminal (printUsage).
+// usage is printed by --help. Lines that don't start with a space are headings, bold on a terminal.
 const usage = `sprout: map your codebase, for you and your AI agent
 
 Usage
@@ -141,8 +140,7 @@ func newFlagSet(f *flags, stderr io.Writer) *flag.FlagSet {
 	return fs
 }
 
-// parseFlags reads the command line, then re-reads it on top of the config
-// files for the target directory, so the command line always wins.
+// parseFlags reads the command line, then re-reads it on top of the config files, so the command line always wins.
 func parseFlags(args []string, stderr io.Writer) (*flags, string, error) {
 	f := &flags{}
 	path, err := parseArgs(newFlagSet(f, stderr), args)
@@ -366,8 +364,7 @@ func addChurn(path string, t *Tree, since string) error {
 	return nil
 }
 
-// load builds the tree for the requested mode: a filesystem walk, optionally
-// annotated with git status, or a tree of just the paths in a git diff.
+// load builds the tree: a walk, optionally with git status, or just the paths in a git diff.
 func load(path string, opts Options, gitStatus bool, diffRev string, stderr io.Writer) (*Tree, string, error) {
 	if !gitStatus && diffRev == "" {
 		t, err := BuildTree(path, opts)
@@ -404,8 +401,7 @@ func load(path string, opts Options, gitStatus bool, diffRev string, stderr io.W
 	return t, "on " + repo.branch(), nil
 }
 
-// printSummary mirrors tree's closing line, and says what was left out so
-// automatic filtering is never silent.
+// printSummary mirrors tree's closing line, and says what was left out so filtering is never silent.
 func printSummary(w io.Writer, t *Tree) {
 	dirs, files := t.Root.Count()
 	fmt.Fprintf(w, "\n%s, %s", plural(dirs, "directory"), plural(files, "file"))
@@ -415,9 +411,7 @@ func printSummary(w io.Writer, t *Tree) {
 	fmt.Fprintln(w)
 }
 
-// parseArgs lets flags appear before or after the path. The flag package
-// stops at the first positional argument, so `sprout src --depth 2` would
-// otherwise silently ignore --depth.
+// parseArgs lets flags follow the path: the flag package stops at the first positional and would silently ignore them.
 func parseArgs(fs *flag.FlagSet, args []string) (string, error) {
 	path := ""
 	for {
@@ -440,8 +434,7 @@ func parseArgs(fs *flag.FlagSet, args []string) (string, error) {
 	return path, nil
 }
 
-// resolveVersion prefers the release ldflag, falling back to the module
-// version recorded by `go install ...@vX.Y.Z`.
+// resolveVersion prefers the release ldflag, then the module version recorded by `go install ...@vX.Y.Z`.
 func resolveVersion() string {
 	if version != "dev" {
 		return version

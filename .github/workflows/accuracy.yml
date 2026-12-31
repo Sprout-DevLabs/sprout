@@ -1,8 +1,6 @@
 name: Graph accuracy
 
-# Scores the dependency graph against each language's own tooling
-# (tools/accuracy) and fails if it misses more links, or draws more wrong
-# ones, than tools/accuracy/baseline.json.
+# Scores the graph against each language's own tooling and fails if it's worse than tools/accuracy/baseline.json.
 on:
   pull_request:
     paths:

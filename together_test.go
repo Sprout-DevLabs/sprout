@@ -8,9 +8,7 @@ import (
 	"testing"
 )
 
-// TestChangedTogether: impact and context name the files that history says
-// change with a file, when there's enough of it, and not the ones already in
-// the change, generated, deleted since, or only swept up in the same commit.
+// TestChangedTogether: files that change with a file are named, but not generated, deleted or already changed ones, or bulk edits.
 func TestChangedTogether(t *testing.T) {
 	dir := impactRepo(t)
 	chdir(t, dir)

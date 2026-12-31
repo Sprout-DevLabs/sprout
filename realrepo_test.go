@@ -9,12 +9,7 @@ import (
 	"testing"
 )
 
-// Real repositories, pinned, checking what broke on them before: cli/cli's
-// duplicate go.mod, bubbletea's wrapped README and tutorials, click's and
-// ky's summaries and graphs. Slow and networked, so it only runs with
-// SPROUT_REAL_REPOS set to a cache folder:
-//
-//	SPROUT_REAL_REPOS=/tmp/sprout-real go test -run TestRealRepos -v .
+// Pinned real repositories, checking what broke on them before. Networked: SPROUT_REAL_REPOS=/tmp/sprout-real go test -run TestRealRepos -v .
 var realRepos = []struct {
 	name, url, commit string
 	check             func(t *testing.T, dir string)
@@ -90,8 +85,7 @@ func checkKy(t *testing.T, dir string) {
 	}
 }
 
-// fetchPinned checks out commit of url in cache/name, fetching only that
-// commit, and reuses it on later runs.
+// fetchPinned checks out commit of url in cache/name, fetching only that commit, and reuses it on later runs.
 func fetchPinned(t *testing.T, cache, name, url, commit string) string {
 	t.Helper()
 	dir := filepath.Join(cache, name)
